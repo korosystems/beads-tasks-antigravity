@@ -37,6 +37,7 @@ const translations = {
   'Parent': 'Parent', 'Child': 'Child', 'Close reason': 'Close reason',
   'Epics': 'Epics', '任务': 'Tasks', '进行中': 'Active', '已完成': 'Done', '未完成': 'Open', '子任务': 'Subtasks',
   '暂无 Epic': 'No matching Epics', '查看 Epic': 'View Epic', '搜索 Epic ID / 标题 / 标签…': 'Search Epic ID / title / label…',
+  '显示 0 子任务': 'Show 0',
   '该 Epic 下暂无子任务': 'No subtasks under this Epic', '该筛选条件下暂无子任务': 'No subtasks match the filter',
   'Summary': 'Summary', 'Description': 'Description', 'Acceptance Criteria': 'Acceptance Criteria', 'Relations': 'Relations', 'Latest Reply': 'Latest Reply', 'Notes': 'Notes', 'Copy': 'Copy', 'Project': 'Project', 'Assignee': 'Assignee', 'Created': 'Created', 'Updated': 'Updated', 'Closed': 'Closed', 'Close Bead': 'Close Bead', 'Reopen Bead': 'Reopen Bead',
 };

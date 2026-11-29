@@ -1752,6 +1752,7 @@ mark.find-mark.is-active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   max-width: 100%;
   padding: 5px 10px;
   border-radius: 6px;
@@ -1857,6 +1858,59 @@ mark.find-mark.is-active {
   align-items: center;
   gap: 5px;
   flex: none;
+}
+
+.epic-card {
+  gap: 7px;
+}
+
+.epic-card-progress {
+  margin-top: 2px;
+}
+
+.epic-progress-track {
+  height: 5px;
+  border-radius: 3px;
+}
+
+.epic-progress-track .progress-fill {
+  border-radius: 3px;
+}
+
+.epic-card-stats {
+  font-size: 11px;
+  color: var(--rt-fg-2);
+  font-weight: 500;
+}
+
+.epic-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.epic-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--rt-fg-muted);
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.epic-toggle-label:hover {
+  color: var(--rt-fg);
+  background: var(--rt-hover);
+}
+
+.epic-toggle-label input {
+  margin: 0;
+  accent-color: var(--rt-primary);
 }
 </style>
 </head>
@@ -2104,6 +2158,7 @@ const translations = {
   'Parent': 'Parent', 'Child': 'Child', 'Close reason': 'Close reason',
   'Epics': 'Epics', '任务': 'Tasks', '进行中': 'Active', '已完成': 'Done', '未完成': 'Open', '子任务': 'Subtasks',
   '暂无 Epic': 'No matching Epics', '查看 Epic': 'View Epic', '搜索 Epic ID / 标题 / 标签…': 'Search Epic ID / title / label…',
+  '显示 0 子任务': 'Show 0',
   '该 Epic 下暂无子任务': 'No subtasks under this Epic', '该筛选条件下暂无子任务': 'No subtasks match the filter',
   'Summary': 'Summary', 'Description': 'Description', 'Acceptance Criteria': 'Acceptance Criteria', 'Relations': 'Relations', 'Latest Reply': 'Latest Reply', 'Notes': 'Notes', 'Copy': 'Copy', 'Project': 'Project', 'Assignee': 'Assignee', 'Created': 'Created', 'Updated': 'Updated', 'Closed': 'Closed', 'Close Bead': 'Close Bead', 'Reopen Bead': 'Reopen Bead',
 };
@@ -2330,6 +2385,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
     inlineContextAttached: false,
     listStatusFilter: '',
     listType: (initialParams.get('view') === 'epics' || initialParams.get('type') === 'epic') ? 'epic' : '',
+    showEmptyEpics: false,
     epicChildFilter: '',
     listQuery: '',
     busy: false,
@@ -2794,8 +2850,8 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
 
   function saveView() {
     if (bridge) return;
-    const { id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listType, listQuery, batchStatusFilter, conversationId } = state;
-    try { writeViewStorage(viewStorageKey(), JSON.stringify({ id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listType, listQuery, batchStatusFilter, conversationId })); } catch { /* storage may be unavailable */ }
+    const { id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listType, showEmptyEpics, listQuery, batchStatusFilter, conversationId } = state;
+    try { writeViewStorage(viewStorageKey(), JSON.stringify({ id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listType, showEmptyEpics, listQuery, batchStatusFilter, conversationId })); } catch { /* storage may be unavailable */ }
   }
 
   function saveViewData(snapshot) {
@@ -2821,6 +2877,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
     state.projects = Array.isArray(saved.projects) ? saved.projects : [];
     state.listStatusFilter = typeof saved.listStatusFilter === 'string' ? saved.listStatusFilter : '';
     state.listType = typeof saved.listType === 'string' ? saved.listType : '';
+    state.showEmptyEpics = Boolean(saved.showEmptyEpics);
     state.listQuery = typeof saved.listQuery === 'string' ? saved.listQuery : '';
     state.batchStatusFilter = typeof saved.batchStatusFilter === 'string' ? saved.batchStatusFilter : '';
     initialQueuePending = !state.ids.length && Boolean(state.id);
@@ -3341,6 +3398,10 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
     const ts = b?.updated_at || task?.updated_at || b?.created_at || task?.created_at || '';
 
     const parentId = b?.parent || '';
+    const parentType = item.parentInfo?.issue_type || '';
+    const parentTitle = item.parentInfo?.title || '';
+    const parentChipText = parentType === 'epic' ? `↑ Epic: ${parentId}` : `↑ ${parentId}`;
+    const parentChipTip = `${t('查看 Epic')}: ${parentId}${parentTitle ? ` · ${parentTitle}` : ''}`;
     const epicStats = item.epicStats || null;
     const chipsHtml = buildCardChips(labels, {
       projectInfo: item.project,
@@ -3360,7 +3421,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
             ${renderPriorityBadge(b?.priority)}
             ${idBadgesHtml}
             ${b?.issue_type ? `<span class="chip chip-neutral">${esc(b.issue_type)}</span>` : ''}
-            ${parentId ? `<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(parentId)}" title="${t('查看 Epic')}: ${esc(parentId)}">↑ ${esc(parentId)}</button>` : ''}
+            ${parentId ? `<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(parentId)}" title="${esc(parentChipTip)}">${esc(parentChipText)}</button>` : ''}
           </div>
           <div class="meta-row">
             ${renderStatusBadge(status)}
@@ -3494,7 +3555,69 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
     `;
   }
 
+  function isEpicItemDone(ep) {
+    if (!ep) return false;
+    if (ep.status === 'closed') return true;
+    const stats = ep.epic_stats;
+    return Boolean(stats && stats.total > 0 && stats.closed >= stats.total);
+  }
+
+  function isEpicItemEmpty(ep) {
+    const stats = ep?.epic_stats;
+    return stats ? stats.total <= 0 : false;
+  }
+
+  function renderEpicCard(it) {
+    const stats = it.epic_stats || { total: 0, closed: 0, pct: it.status === 'closed' ? 100 : 0 };
+    const total = Math.max(0, Number(stats.total) || 0);
+    const closed = Math.max(0, Number(stats.closed) || 0);
+    const pct = typeof stats.pct === 'number'
+      ? Math.max(0, Math.min(100, stats.pct))
+      : (total > 0 ? Math.round((closed / total) * 100) : (it.status === 'closed' ? 100 : 0));
+    const fillCls = pct === 100 ? 'pf-ok' : '';
+    const chipsHtml = buildCardChips(it.labels || [], { beadStatus: it.status || '' });
+    const breakdown = [];
+    if (stats.in_progress) breakdown.push(`in_progress ${stats.in_progress}`);
+    if (stats.open) breakdown.push(`open ${stats.open}`);
+    if (stats.blocked) breakdown.push(`blocked ${stats.blocked}`);
+    if (stats.deferred) breakdown.push(`deferred ${stats.deferred}`);
+
+    return `
+      <div class="task-card epic-card" role="button" tabindex="0" data-open-id="${esc(it.id)}">
+        ${visitedIds.has(it.id) ? `<span class="visited-badge">${t('已看')}</span>` : ''}
+        <div class="task-card-top">
+          <div class="meta-row">
+            ${renderPriorityBadge(it.priority)}
+            ${renderCardIdBadges({ beadId: it.id })}
+            ${renderStatusBadge(it.status)}
+          </div>
+          <div class="meta-row">
+            <span class="epic-card-stats mono">${closed}/${total} (${pct}%)</span>
+          </div>
+        </div>
+        <div class="task-card-title">${esc(it.title)}</div>
+        <div class="progress-wrap epic-card-progress">
+          <div class="progress-track epic-progress-track">
+            <div class="progress-fill ${fillCls}" style="width:${pct}%"></div>
+          </div>
+        </div>
+        ${(chipsHtml || breakdown.length || it.updated_at) ? `
+          <div class="epic-card-foot">
+            <div class="meta-row">
+              ${breakdown.map((text) => `<span class="chip chip-neutral mono">${esc(text)}</span>`).join('')}
+              ${chipsHtml}
+            </div>
+            ${it.updated_at ? `<span class="task-card-time">${esc(formatShortTime(it.updated_at))}</span>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
   function renderListCard(it) {
+    if (state.listType === 'epic' || it.issue_type === 'epic') {
+      if (state.listType === 'epic') return renderEpicCard(it);
+    }
     const task = it.task;
     const isTaskOnly = it.kind === 'task' && !it.id.includes('-');
     const idBadgesHtml = renderCardIdBadges(
@@ -3521,7 +3644,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
             ${renderPriorityBadge(it.priority)}
             ${idBadgesHtml}
             ${it.issue_type && it.kind !== 'task' ? `<span class="chip chip-neutral">${esc(it.issue_type)}</span>` : ''}
-            ${it.parent ? `<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(it.parent)}" title="${t('查看 Epic')}: ${esc(it.parent)}">↑ ${esc(it.parent)}</button>` : ''}
+            ${it.parent ? `<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(it.parent)}" title="${esc(`${t('查看 Epic')}: ${it.parent}${it.parent_title ? ` · ${it.parent_title}` : ''}`)}">${esc(it.parent_type === 'epic' ? `↑ Epic: ${it.parent}` : `↑ ${it.parent}`)}</button>` : ''}
           </div>
           <div class="meta-row">
             ${renderStatusBadge(it.status)}
@@ -3545,7 +3668,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
       root.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
       setRefreshing(true);
       try {
-        const data = await requestJson(`/api/list?${buildScopeQuery({ status: state.listStatusFilter, type: state.listType, q: state.listQuery, limit: state.listType === 'epic' ? 100 : 40, force: force ? 1 : '' })}`);
+        const data = await requestJson(`/api/list?${buildScopeQuery({ status: state.listType === 'epic' ? 'all' : state.listStatusFilter, type: state.listType, q: state.listQuery, limit: state.listType === 'epic' ? 100 : 40, force: force ? 1 : '' })}`);
         if (seq !== viewRequestSeq) return;
         applyProjectsMeta(data);
         renderInlineList(data);
@@ -3568,8 +3691,8 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
     const statuses = isEpicsMode
       ? [
           { value: '', label: t('进行中') },
+          { value: 'done', label: t('已完成') },
           { value: 'all', label: t('全部') },
-          { value: 'closed', label: t('已完成') },
         ]
       : [
           { value: '', label: t('全部') },
@@ -3606,15 +3729,18 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
           <div id="status-tabs" class="segment-tabs" role="tablist">
             ${statuses.map((s) => `<button type="button" class="segment-tab ${state.listStatusFilter === s.value ? 'active' : ''}" data-list-st="${s.value}">${s.label}</button>`).join('')}
           </div>
+          ${isEpicsMode ? `<label class="epic-toggle-label"><input type="checkbox" id="chk-show-empty-epics" ${state.showEmptyEpics ? 'checked' : ''} /><span>${t('显示 0 子任务')}</span></label>` : ''}
         </div>
       </div>
       <div id="list-container"></div>
     `;
 
+    let lastEpicsData = snapshot || null;
+
     const fetchAndRender = async (forceRefresh = false) => {
       const seq = ++viewRequestSeq;
       const requestQuery = buildScopeQuery({
-        status: state.listStatusFilter,
+        status: isEpicsMode ? 'all' : state.listStatusFilter,
         type: state.listType,
         q: state.listQuery,
         limit: isEpicsMode ? 100 : 40,
@@ -3627,6 +3753,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
       try {
         const data = await requestJson(`/api/list?${requestQuery}`);
         if (seq !== viewRequestSeq) return;
+        if (isEpicsMode) lastEpicsData = data;
         renderListData(data);
         saveView();
         saveViewData({ kind: 'list', project: state.project, repo: state.repo, listStatusFilter: state.listStatusFilter, listType: state.listType, listQuery: state.listQuery, data });
@@ -3681,7 +3808,21 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
         for (const other of root.querySelectorAll('[data-list-st]')) {
           other.classList.toggle('active', other === tab);
         }
-        fetchAndRender();
+        if (isEpicsMode && lastEpicsData) {
+          saveView();
+          renderListData(lastEpicsData);
+        } else {
+          fetchAndRender();
+        }
+      };
+    }
+
+    const emptyChk = $('chk-show-empty-epics');
+    if (emptyChk) {
+      emptyChk.onchange = () => {
+        state.showEmptyEpics = Boolean(emptyChk.checked);
+        saveView();
+        if (lastEpicsData) renderListData(lastEpicsData);
       };
     }
 
@@ -3692,15 +3833,34 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
   function renderListData(data) {
     const container = $('list-container');
     applyProjectsMeta(data);
-    renderHeader(state.listType === 'epic' ? t('Epics') : t('项目任务总览'), data.project);
-    visibleItems = data.items || [];
+    const isEpicsMode = state.listType === 'epic';
+    renderHeader(isEpicsMode ? t('Epics') : t('项目任务总览'), data.project);
+    let items = data.items || [];
+    if (isEpicsMode) {
+      // Defensive client filter: never leak non-epic tasks into Epics mode even if backend cache is stale.
+      const allEpics = items.filter((it) => String(it.issue_type || '').toLowerCase() === 'epic');
+      const activeCount = allEpics.filter((ep) => !isEpicItemDone(ep) && (state.showEmptyEpics || !isEpicItemEmpty(ep))).length;
+      const doneCount = allEpics.filter((ep) => isEpicItemDone(ep)).length;
+      for (const tab of $('app-root')?.querySelectorAll('[data-list-st]') || []) {
+        const key = tab.getAttribute('data-list-st') || '';
+        const label = key === '' ? t('进行中') : key === 'done' ? t('已完成') : t('全部');
+        const count = key === '' ? activeCount : key === 'done' ? doneCount : allEpics.length;
+        tab.innerHTML = `${esc(label)} <span class="seg-count">${count}</span>`;
+      }
+      items = allEpics.filter((ep) => {
+        if (state.listStatusFilter === 'done') return isEpicItemDone(ep);
+        if (state.listStatusFilter === 'all') return true;
+        return !isEpicItemDone(ep) && (state.showEmptyEpics || !isEpicItemEmpty(ep));
+      });
+    }
+    visibleItems = items;
     visibleSource = 'list';
     visibleItems.forEach(rememberItem);
     $('btn-review-list').classList.toggle('hidden', !visibleItems.length);
     $('btn-review-list').onclick = () => openFromList('');
     if (!visibleItems.length) {
       clearFindStateForLoading();
-      const emptyMsg = state.listType === 'epic'
+      const emptyMsg = isEpicsMode
         ? t('暂无 Epic')
         : (window.__tasksUiConfig?.emptyTasksText || t('暂无匹配的 Beads 任务'));
       container.innerHTML = `<div class="empty-state">${esc(emptyMsg)}</div>`;
@@ -3917,10 +4077,11 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
         <h2 class="detail-title">${esc(titleText)}</h2>
         ${parentInfo ? `
           <div class="meta-row">
-            <button type="button" class="epic-parent-link" data-jump-id="${esc(parentInfo.id)}" title="${t('查看 Epic')}: ${esc(parentInfo.id)}">
-              <span>↑ ${parentIsEpic ? 'Epic' : esc(t('Parent'))}:</span>
-              <span class="mono">${esc(parentInfo.id)}</span>
+            <button type="button" class="epic-parent-link" data-jump-id="${esc(parentInfo.id)}" title="${esc(`${parentIsEpic ? 'Epic' : t('Parent')}: ${parentInfo.id}${parentInfo.title ? ` · ${parentInfo.title}` : ''}`)}">
+              <span style="flex:none;">↑ ${parentIsEpic ? 'Epic' : esc(t('Parent'))}:</span>
+              <span class="mono" style="flex:none;">${esc(parentInfo.id)}</span>
               ${parentInfo.title ? `<span class="epic-parent-title">· ${esc(parentInfo.title)}</span>` : ''}
+              ${parentInfo.epic_stats ? `<span class="badge chip-neutral mono" style="flex:none;">${parentInfo.epic_stats.closed}/${parentInfo.epic_stats.total}</span>` : ''}
             </button>
           </div>
         ` : ''}

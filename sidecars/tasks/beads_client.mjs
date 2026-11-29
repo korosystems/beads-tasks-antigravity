@@ -154,7 +154,7 @@ export async function execBd(bdArgs, projectCtx, deps = {}, timeout = 15000) {
       cwd,
       env,
       timeout,
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: 32 * 1024 * 1024,
     });
   } catch (err) {
     if (isEnoentError(err)) {
@@ -487,6 +487,19 @@ async function fetchItem(id, primary, fallbacks = [], deps = {}) {
           const epicChildren = await fetchEpicChildrenViaBd(bead.id, ctx, deps);
           extra.epicChildren = epicChildren;
           extra.epicStats = computeEpicStats(epicChildren, bead.status);
+        } else if (bead.parent && bead.parent !== bead.id && ID_RE.test(bead.parent)) {
+          const info = extractParentInfo(bead);
+          if (info && (!info.title || !info.issue_type)) {
+            const parentBead = await showBead(bead.parent, ctx, deps).catch(() => null);
+            if (parentBead) {
+              extra.parentInfo = {
+                id: info.id,
+                title: parentBead.title || info.title || '',
+                status: parentBead.status || info.status || '',
+                issue_type: parentBead.issue_type || info.issue_type || '',
+              };
+            }
+          }
         }
         return item(cleanId, ctx, bead, extra);
       }
@@ -568,8 +581,11 @@ async function fetchProjectList(ctx, opts = {}, deps = {}) {
       }
     } catch (err) { return { ok: false, project: summarizeProject(ctx), error: formatExecError(err), items: [] }; }
   }
+  const issueById = new Map(beads.filter((b) => b?.id).map((b) => [b.id, b]));
   const items = beads.map((b) => {
     const epicEntry = epicStatusMap.get(b.id);
+    const parentBead = b.parent ? issueById.get(b.parent) : null;
+    const epicStats = epicEntry?.stats || (typeFilter === 'epic' && b.issue_type === 'epic' ? { total: 0, closed: 0, pct: b.status === 'closed' ? 100 : 0 } : null);
     return {
       id: b.id,
       kind: 'bead',
@@ -578,13 +594,15 @@ async function fetchProjectList(ctx, opts = {}, deps = {}) {
       priority: b.priority,
       issue_type: b.issue_type,
       parent: b.parent || '',
+      parent_title: parentBead?.title || '',
+      parent_type: parentBead?.issue_type || '',
       labels: Array.isArray(b.labels) ? b.labels : [],
       updated_at: b.updated_at || b.created_at || '',
       summary: '',
       dispatch_provider: '',
       dispatch_model: '',
       dispatch_model_label: '',
-      ...(epicEntry ? { epic_stats: epicEntry.stats } : {}),
+      ...(epicStats ? { epic_stats: epicStats } : {}),
       task: null,
     };
   })

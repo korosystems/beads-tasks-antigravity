@@ -1746,6 +1746,7 @@ mark.find-mark.is-active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   max-width: 100%;
   padding: 5px 10px;
   border-radius: 6px;
@@ -1851,4 +1852,57 @@ mark.find-mark.is-active {
   align-items: center;
   gap: 5px;
   flex: none;
+}
+
+.epic-card {
+  gap: 7px;
+}
+
+.epic-card-progress {
+  margin-top: 2px;
+}
+
+.epic-progress-track {
+  height: 5px;
+  border-radius: 3px;
+}
+
+.epic-progress-track .progress-fill {
+  border-radius: 3px;
+}
+
+.epic-card-stats {
+  font-size: 11px;
+  color: var(--rt-fg-2);
+  font-weight: 500;
+}
+
+.epic-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.epic-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--rt-fg-muted);
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.epic-toggle-label:hover {
+  color: var(--rt-fg);
+  background: var(--rt-hover);
+}
+
+.epic-toggle-label input {
+  margin: 0;
+  accent-color: var(--rt-primary);
 }

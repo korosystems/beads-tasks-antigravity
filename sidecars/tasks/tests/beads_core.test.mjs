@@ -133,3 +133,31 @@ test('pure client supports epic list, epic children detail, and parentInfo', asy
   assert.equal(ep1.epic_stats.closed, 3);
   assert.equal(ep1.epic_stats.pct, 75);
 });
+
+test('pure client resolves parentInfo via bd show fallback when dependencies omit parent metadata', async () => {
+  const client = createTasksClient();
+  const deps = {
+    existsSync: () => true,
+    readFileSync: () => '{"dolt_mode":"embedded"}',
+    execFile: async (_bin, args) => {
+      if (args[0] === 'show' && args[2] === 'ep-1.3') {
+        return {
+          stdout: JSON.stringify([{
+            id: 'ep-1.3',
+            title: 'Child Three',
+            status: 'open',
+            parent: 'ep-1',
+            dependencies: [{ issue_id: 'ep-1.3', depends_on_id: 'ep-1', type: 'parent-child' }],
+          }]),
+        };
+      }
+      if (args[0] === 'show' && args[2] === 'ep-1') {
+        return { stdout: JSON.stringify([{ id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic' }]) };
+      }
+      return { stdout: '[]' };
+    },
+  };
+
+  const detail = await client.fetchItem('ep-1.3', ctx, [], deps);
+  assert.deepEqual(detail.parentInfo, { id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic' });
+});
