@@ -58,6 +58,8 @@
     inlineSearchValue: '',
     inlineContextAttached: false,
     listStatusFilter: '',
+    listType: (initialParams.get('view') === 'epics' || initialParams.get('type') === 'epic') ? 'epic' : '',
+    epicChildFilter: '',
     listQuery: '',
     busy: false,
     settingsOpen: false,
@@ -74,7 +76,7 @@
     document.documentElement.lang = locale;
     const fields = {
       'project-select': { 'aria-label': t('选择项目') }, 'btn-find': { title: t('页内搜索 (⌘F / Ctrl+F)'), 'aria-label': t('页内搜索') },
-      'btn-home': { title: t('项目任务总览') }, 'btn-refresh': { title: t('刷新') }, 'btn-settings': { title: t('设置'), 'aria-label': t('设置') },
+      'btn-home': { title: t('项目任务总览') }, 'btn-epics': { title: t('Epics') }, 'btn-refresh': { title: t('刷新') }, 'btn-settings': { title: t('设置'), 'aria-label': t('设置') },
       'find-bar': { 'aria-label': t('页内搜索') }, 'find-input': { placeholder: t('页内搜索…'), 'aria-label': t('页内搜索关键词') },
       'btn-find-clear': { title: t('清空关键词'), 'aria-label': t('清空关键词') }, 'btn-find-filter': { title: t('仅显示包含匹配项的任务卡片') },
       'btn-find-prev': { title: t('上一处 (Shift+Enter)'), 'aria-label': t('上一处') }, 'btn-find-next': { title: t('下一处 (Enter)'), 'aria-label': t('下一处') },
@@ -82,6 +84,7 @@
     };
     for (const [id, attrs] of Object.entries(fields)) for (const [attr, key] of Object.entries(attrs)) $(id)?.setAttribute(attr, t(key));
     $('btn-home').querySelector('.btn-label').textContent = t('总览');
+    if ($('btn-epics')) $('btn-epics').querySelector('.btn-label').textContent = t('Epics');
     $('btn-refresh').querySelector('.btn-label').textContent = t('刷新');
     $('btn-find-filter').textContent = t('仅匹配');
     renderProjectSelector();
@@ -198,6 +201,16 @@
     void renderCurrentView();
   }
   function backToList() {
+    if (queue.source === 'epic' && queue.parentEpicId) {
+      const parentId = queue.parentEpicId;
+      lastViewedId = state.id;
+      state.id = parentId;
+      state.ids = [];
+      queue = { ids: [], metaById: {}, source: 'list', visitedIds: [] };
+      syncUrl();
+      void renderCurrentView();
+      return;
+    }
     lastViewedId = state.id;
     state.id = '';
     if (queue.source === 'list') state.ids = [];
@@ -510,8 +523,8 @@
 
   function saveView() {
     if (bridge) return;
-    const { id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listQuery, batchStatusFilter, conversationId } = state;
-    try { writeViewStorage(viewStorageKey(), JSON.stringify({ id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listQuery, batchStatusFilter, conversationId })); } catch { /* storage may be unavailable */ }
+    const { id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listType, listQuery, batchStatusFilter, conversationId } = state;
+    try { writeViewStorage(viewStorageKey(), JSON.stringify({ id, ids, title, project, repo, settingsOpen, activeProjectId, projects, listStatusFilter, listType, listQuery, batchStatusFilter, conversationId })); } catch { /* storage may be unavailable */ }
   }
 
   function saveViewData(snapshot) {
@@ -536,6 +549,7 @@
     state.activeProjectId = typeof saved.activeProjectId === 'string' ? saved.activeProjectId : '';
     state.projects = Array.isArray(saved.projects) ? saved.projects : [];
     state.listStatusFilter = typeof saved.listStatusFilter === 'string' ? saved.listStatusFilter : '';
+    state.listType = typeof saved.listType === 'string' ? saved.listType : '';
     state.listQuery = typeof saved.listQuery === 'string' ? saved.listQuery : '';
     state.batchStatusFilter = typeof saved.batchStatusFilter === 'string' ? saved.batchStatusFilter : '';
     initialQueuePending = !state.ids.length && Boolean(state.id);
@@ -548,6 +562,7 @@
     const q = new URLSearchParams();
     if (state.id) q.set('id', state.id);
     if (state.ids.length && !(state.id && queue.ids.includes(state.id))) q.set('ids', state.ids.join(','));
+    if (!state.id && !state.ids.length && state.listType === 'epic') q.set('view', 'epics');
     if (state.title) q.set('title', state.title);
     if (state.project) q.set('project', state.project);
     if (state.repo) q.set('repo', state.repo);
@@ -736,6 +751,7 @@
 
   function renderHeader(titleText, projectInfo) {
     $('view-title').textContent = titleText || 'Tasks';
+    $('btn-epics')?.setAttribute('aria-pressed', String(!state.settingsOpen && !state.id && !state.ids.length && state.listType === 'epic'));
     const badge = $('project-badge');
     const sel = $('project-select');
     const selectedName = sel.selectedOptions[0]?.textContent;
@@ -751,10 +767,13 @@
     const batchNav = $('batch-nav');
     if (state.id && queue.ids.includes(state.id)) {
       const { index, total, prev, next, visitedCount } = queueNeighbors(state.id, queue);
+      const backLabel = queue.source === 'epic' && queue.parentEpicId
+        ? `← ${esc(queue.parentEpicId)} (${total})`
+        : `← ${queue.source === 'list' ? t('总览') : t('列表')} (${total})`;
       batchNav.classList.remove('hidden');
       batchNav.innerHTML = `
         <div class="queue-head"><div class="batch-nav-group">
-          <button type="button" class="btn btn-xs" id="btn-back-batch">← ${queue.source === 'list' ? t('总览') : t('列表')} (${total})</button>
+          <button type="button" class="btn btn-xs" id="btn-back-batch">${backLabel}</button>
           <span class="muted">${index + 1} / ${total} · ${t('已看')} ${visitedCount}</span>
         </div><div class="batch-nav-group">
           <button type="button" class="btn btn-xs" id="btn-prev-item" title="← / [" ${prev ? '' : 'disabled'}>‹ ${t('上一条')}</button>
@@ -795,12 +814,19 @@
         copyText(btn.getAttribute('data-copy') || '', btn);
       };
     }
+    for (const btn of container.querySelectorAll('[data-jump-id]')) {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const targetId = btn.getAttribute('data-jump-id') || '';
+        if (targetId) jumpToItem(targetId);
+      };
+    }
     const openCard = (card) => {
       openFromList(card.getAttribute('data-open-id') || '');
     };
     for (const card of container.querySelectorAll('[data-open-id]')) {
       card.onclick = (e) => {
-        if (e.target?.closest?.('[data-copy]')) return;
+        if (e.target?.closest?.('[data-copy], [data-jump-id]')) return;
         openCard(card);
       };
       card.onkeydown = (e) => {
@@ -1043,7 +1069,8 @@
     const stepsTotal = steps.length || (task?.steps_total ?? 0);
     const ts = b?.updated_at || task?.updated_at || b?.created_at || task?.created_at || '';
 
-    const modelVal = ext.resolveDispatchModelLabel?.(b, task, steps, item.dispatchModel?.label || '') || '';
+    const parentId = b?.parent || '';
+    const epicStats = item.epicStats || null;
     const chipsHtml = buildCardChips(labels, {
       projectInfo: item.project,
       formula: task?.formula_name || '',
@@ -1062,6 +1089,7 @@
             ${renderPriorityBadge(b?.priority)}
             ${idBadgesHtml}
             ${b?.issue_type ? `<span class="chip chip-neutral">${esc(b.issue_type)}</span>` : ''}
+            ${parentId ? `<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(parentId)}" title="${t('查看 Epic')}: ${esc(parentId)}">↑ ${esc(parentId)}</button>` : ''}
           </div>
           <div class="meta-row">
             ${renderStatusBadge(status)}
@@ -1072,6 +1100,7 @@
         <div class="task-card-title">${esc(title)}</div>
         ${item.summary ? `<div class="task-card-summary">${esc(String(item.summary).slice(0, 160))}</div>` : ''}
         ${chipsHtml ? `<div class="meta-row">${chipsHtml}</div>` : ''}
+        ${b?.issue_type === 'epic' && epicStats ? renderEpicProgressHtml(epicStats) : ''}
         ${ext.renderCardExtras?.(item, { esc }) || ''}
       </div>
     `;
@@ -1167,6 +1196,33 @@
     renderFiltered();
   }
 
+  function renderEpicProgressHtml(stats, { showBreakdown = false } = {}) {
+    if (!stats || typeof stats.total !== 'number') return '';
+    const total = Math.max(0, Number(stats.total) || 0);
+    const closed = Math.max(0, Number(stats.closed) || 0);
+    const pct = typeof stats.pct === 'number'
+      ? Math.max(0, Math.min(100, stats.pct))
+      : (total > 0 ? Math.round((closed / total) * 100) : 0);
+    const fillCls = pct === 100 ? 'pf-ok' : '';
+    const countsParts = [];
+    if (showBreakdown) {
+      if (stats.in_progress) countsParts.push(`in_progress ${stats.in_progress}`);
+      if (stats.open) countsParts.push(`open ${stats.open}`);
+      if (stats.blocked) countsParts.push(`blocked ${stats.blocked}`);
+      if (stats.deferred) countsParts.push(`deferred ${stats.deferred}`);
+    }
+    return `
+      <div class="progress-wrap">
+        <div class="progress-head">
+          <span class="progress-step-label mono">${closed}/${total} (${pct}%)${countsParts.length ? ` · ${esc(countsParts.join(' · '))}` : ''}</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill ${fillCls}" style="width:${pct}%"></div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderListCard(it) {
     const task = it.task;
     const isTaskOnly = it.kind === 'task' && !it.id.includes('-');
@@ -1194,6 +1250,7 @@
             ${renderPriorityBadge(it.priority)}
             ${idBadgesHtml}
             ${it.issue_type && it.kind !== 'task' ? `<span class="chip chip-neutral">${esc(it.issue_type)}</span>` : ''}
+            ${it.parent ? `<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(it.parent)}" title="${t('查看 Epic')}: ${esc(it.parent)}">↑ ${esc(it.parent)}</button>` : ''}
           </div>
           <div class="meta-row">
             ${renderStatusBadge(it.status)}
@@ -1204,6 +1261,7 @@
         <div class="task-card-title">${esc(it.title)}</div>
         ${it.summary ? `<div class="task-card-summary">${esc(String(it.summary).slice(0, 160))}</div>` : ''}
         ${chipsHtml ? `<div class="meta-row">${chipsHtml}</div>` : ''}
+        ${it.issue_type === 'epic' && it.epic_stats ? renderEpicProgressHtml(it.epic_stats) : ''}
         ${ext.renderCardExtras?.(it, { esc }) || ''}
       </div>
     `;
@@ -1216,7 +1274,7 @@
       root.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
       setRefreshing(true);
       try {
-        const data = await requestJson(`/api/list?${buildScopeQuery({ status: state.listStatusFilter, q: state.listQuery, limit: 40, force: force ? 1 : '' })}`);
+        const data = await requestJson(`/api/list?${buildScopeQuery({ status: state.listStatusFilter, type: state.listType, q: state.listQuery, limit: state.listType === 'epic' ? 100 : 40, force: force ? 1 : '' })}`);
         if (seq !== viewRequestSeq) return;
         applyProjectsMeta(data);
         renderInlineList(data);
@@ -1233,16 +1291,23 @@
   function renderListViewFromSnapshot(snapshot, force = false) {
     if (findState.open && !normalizeFindQuery(findState.query)) closeFindBar({ restoreFocus: false });
     ++viewRequestSeq;
-    renderHeader(t('项目任务总览'), null);
+    const isEpicsMode = state.listType === 'epic';
+    renderHeader(isEpicsMode ? t('Epics') : t('项目任务总览'), null);
     const root = $('app-root');
-    const statuses = [
-      { value: '', label: t('全部') },
-      { value: 'open', label: 'open' },
-      { value: 'in_progress', label: 'in_progress' },
-      { value: 'blocked', label: 'blocked' },
-      { value: 'deferred', label: 'deferred' },
-      { value: 'closed', label: 'closed' },
-    ];
+    const statuses = isEpicsMode
+      ? [
+          { value: '', label: t('进行中') },
+          { value: 'all', label: t('全部') },
+          { value: 'closed', label: t('已完成') },
+        ]
+      : [
+          { value: '', label: t('全部') },
+          { value: 'open', label: 'open' },
+          { value: 'in_progress', label: 'in_progress' },
+          { value: 'blocked', label: 'blocked' },
+          { value: 'deferred', label: 'deferred' },
+          { value: 'closed', label: 'closed' },
+        ];
 
     root.innerHTML = `
       <div class="toolbar-stack">
@@ -1252,7 +1317,7 @@
               <circle cx="7" cy="7" r="4.5"></circle>
               <path d="M10.5 10.5L14 14"></path>
             </svg>
-            <input id="search-input" class="search-input" type="search" placeholder="${t('搜索 ID / 标题 / 标签…')}" value="${esc(state.listQuery)}" />
+            <input id="search-input" class="search-input" type="search" placeholder="${isEpicsMode ? t('搜索 Epic ID / 标题 / 标签…') : t('搜索 ID / 标题 / 标签…')}" value="${esc(state.listQuery)}" />
             <button id="btn-clear-search" class="search-clear ${state.listQuery ? '' : 'hidden'}" type="button" title="${t('清除搜索')}">
               <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
                 <path d="M4 4l8 8M12 4l-8 8"></path>
@@ -1262,6 +1327,10 @@
           <button id="btn-search" class="btn" type="button">${t('搜索')}</button>
         </div>
         <div class="toolbar">
+          <div id="list-mode-tabs" class="segment-tabs" role="tablist">
+            <button type="button" class="segment-tab ${!isEpicsMode ? 'active' : ''}" data-list-type="">${t('任务')}</button>
+            <button type="button" class="segment-tab ${isEpicsMode ? 'active' : ''}" data-list-type="epic">${t('Epics')}</button>
+          </div>
           <button type="button" class="btn btn-xs hidden" id="btn-review-list">${t('逐条查看 ▶')}</button>
           <div id="status-tabs" class="segment-tabs" role="tablist">
             ${statuses.map((s) => `<button type="button" class="segment-tab ${state.listStatusFilter === s.value ? 'active' : ''}" data-list-st="${s.value}">${s.label}</button>`).join('')}
@@ -1273,7 +1342,13 @@
 
     const fetchAndRender = async (forceRefresh = false) => {
       const seq = ++viewRequestSeq;
-      const requestQuery = buildScopeQuery({ status: state.listStatusFilter, q: state.listQuery, limit: 40, force: forceRefresh ? 1 : '' });
+      const requestQuery = buildScopeQuery({
+        status: state.listStatusFilter,
+        type: state.listType,
+        q: state.listQuery,
+        limit: isEpicsMode ? 100 : 40,
+        force: forceRefresh ? 1 : '',
+      });
       const container = $('list-container');
       clearFindStateForLoading();
       container.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
@@ -1283,7 +1358,7 @@
         if (seq !== viewRequestSeq) return;
         renderListData(data);
         saveView();
-        saveViewData({ kind: 'list', project: state.project, repo: state.repo, listStatusFilter: state.listStatusFilter, listQuery: state.listQuery, data });
+        saveViewData({ kind: 'list', project: state.project, repo: state.repo, listStatusFilter: state.listStatusFilter, listType: state.listType, listQuery: state.listQuery, data });
       } catch (err) {
         if (seq !== viewRequestSeq) return;
         applyProjectsMeta(err?.data);
@@ -1318,6 +1393,17 @@
       }
     };
 
+    for (const tab of root.querySelectorAll('[data-list-type]')) {
+      tab.onclick = () => {
+        const nextType = tab.getAttribute('data-list-type') || '';
+        if (nextType === state.listType) return;
+        state.listType = nextType;
+        state.listStatusFilter = '';
+        syncUrl();
+        void renderCurrentView();
+      };
+    }
+
     for (const tab of root.querySelectorAll('[data-list-st]')) {
       tab.onclick = () => {
         state.listStatusFilter = tab.getAttribute('data-list-st') || '';
@@ -1335,7 +1421,7 @@
   function renderListData(data) {
     const container = $('list-container');
     applyProjectsMeta(data);
-    renderHeader(t('项目任务总览'), data.project);
+    renderHeader(state.listType === 'epic' ? t('Epics') : t('项目任务总览'), data.project);
     visibleItems = data.items || [];
     visibleSource = 'list';
     visibleItems.forEach(rememberItem);
@@ -1343,7 +1429,10 @@
     $('btn-review-list').onclick = () => openFromList('');
     if (!visibleItems.length) {
       clearFindStateForLoading();
-      container.innerHTML = `<div class="empty-state">${esc(window.__tasksUiConfig?.emptyTasksText || t('暂无匹配的 Beads 任务'))}</div>`;
+      const emptyMsg = state.listType === 'epic'
+        ? t('暂无 Epic')
+        : (window.__tasksUiConfig?.emptyTasksText || t('暂无匹配的 Beads 任务'));
+      container.innerHTML = `<div class="empty-state">${esc(emptyMsg)}</div>`;
       saveViewPaint();
       return;
     }
@@ -1513,6 +1602,14 @@
     const labels = Array.isArray(b?.labels) ? b.labels : [];
     const deps = Array.isArray(b?.dependencies) ? b.dependencies : [];
     const dependents = Array.isArray(b?.dependents) ? b.dependents : [];
+    const isEpic = b?.issue_type === 'epic';
+    const epicChildren = isEpic && Array.isArray(data.epicChildren) ? data.epicChildren : [];
+    const epicStats = isEpic ? (data.epicStats || { total: epicChildren.length, closed: epicChildren.filter((c) => c.status === 'closed').length, pct: 0 }) : null;
+    const parentInfo = data.parentInfo || (b?.parent ? (() => {
+      const depMatch = deps.find((d) => (d?.id || d?.depends_on_id) === b.parent);
+      return { id: b.parent, title: depMatch?.title || '', status: depMatch?.status || '', issue_type: depMatch?.issue_type || '' };
+    })() : null);
+    const parentIsEpic = parentInfo?.issue_type === 'epic';
     const titleText = b?.title || task?.title || headId;
     const metaRows = buildMetaRows(b, td, task, steps, data.project, data.dispatchModel?.label || '');
     const latestReply = extractLatestReply(td, steps);
@@ -1543,9 +1640,19 @@
             ${b ? renderStatusBadge(b.status) : ''}
             ${task ? renderStatusBadge(task.status, b ? `task:${task.status}` : task.status) : ''}
             ${b?.issue_type ? `<span class="chip chip-neutral">${esc(b.issue_type)}</span>` : ''}
+            ${epicStats ? `<span class="badge chip-neutral mono">${epicStats.closed}/${epicStats.total} (${epicStats.pct}%)</span>` : ''}
           </div>
         </div>
         <h2 class="detail-title">${esc(titleText)}</h2>
+        ${parentInfo ? `
+          <div class="meta-row">
+            <button type="button" class="epic-parent-link" data-jump-id="${esc(parentInfo.id)}" title="${t('查看 Epic')}: ${esc(parentInfo.id)}">
+              <span>↑ ${parentIsEpic ? 'Epic' : esc(t('Parent'))}:</span>
+              <span class="mono">${esc(parentInfo.id)}</span>
+              ${parentInfo.title ? `<span class="epic-parent-title">· ${esc(parentInfo.title)}</span>` : ''}
+            </button>
+          </div>
+        ` : ''}
         ${task?.bead_id && !b ? `<div class="meta-row"><button type="button" class="id-badge" data-jump-id="${esc(task.bead_id)}">bead: ${esc(task.bead_id)}</button></div>` : ''}
         ${b ? `
           <div class="meta-row">
@@ -1617,6 +1724,55 @@
             <span class="section-title">${t('Acceptance Criteria')}</span>
           </div>
           <div class="panel-box md-body">${renderMarkdown(b.acceptance_criteria)}</div>
+        </section>
+      `);
+    }
+
+    // 5.5. Epic Subtasks & Progress
+    if (isEpic) {
+      const childFilter = state.epicChildFilter || '';
+      const filteredChildren = epicChildren.filter((c) => {
+        if (childFilter === 'open') return c.status !== 'closed';
+        if (childFilter === 'closed') return c.status === 'closed';
+        return true;
+      });
+      const openCount = epicChildren.filter((c) => c.status !== 'closed').length;
+      const closedCount = epicChildren.filter((c) => c.status === 'closed').length;
+      blocks.push(`
+        <section class="section-block epic-children-section">
+          <div class="section-head">
+            <span class="section-title">${t('子任务')} (${epicStats.closed}/${epicStats.total})</span>
+            ${filteredChildren.length ? `<button type="button" class="btn btn-xs" id="btn-epic-review">${t('逐条查看 ▶')}</button>` : ''}
+          </div>
+          <div class="panel-box epic-progress-card">
+            ${renderEpicProgressHtml(epicStats, { showBreakdown: true })}
+            ${epicChildren.length ? `
+              <div class="epic-children-toolbar">
+                <div class="segment-tabs" role="tablist">
+                  <button type="button" class="segment-tab ${childFilter === '' ? 'active' : ''}" data-epic-child-filter="">${t('全部')} <span class="seg-count">${epicChildren.length}</span></button>
+                  <button type="button" class="segment-tab ${childFilter === 'open' ? 'active' : ''}" data-epic-child-filter="open">${t('未完成')} <span class="seg-count">${openCount}</span></button>
+                  <button type="button" class="segment-tab ${childFilter === 'closed' ? 'active' : ''}" data-epic-child-filter="closed">${t('已完成')} <span class="seg-count">${closedCount}</span></button>
+                </div>
+              </div>
+              ${filteredChildren.length ? `
+                <div class="epic-children-list">
+                  ${filteredChildren.map((ch) => `
+                    <div class="epic-child-row" role="button" tabindex="0" data-epic-child-id="${esc(ch.id)}">
+                      <div class="epic-child-main">
+                        ${renderPriorityBadge(ch.priority)}
+                        <span class="epic-child-id mono">${esc(ch.id)}</span>
+                        <span class="epic-child-title" title="${esc(ch.title)}">${esc(ch.title || t('(无标题)'))}</span>
+                      </div>
+                      <div class="epic-child-meta">
+                        ${renderStatusBadge(ch.status)}
+                        ${ch.task?.status && ch.task.status !== ch.status ? renderStatusBadge(ch.task.status, `task:${ch.task.status}`) : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `<div class="empty-state">${t('该筛选条件下暂无子任务')}</div>`}
+            ` : `<div class="empty-state">${t('该 Epic 下暂无子任务')}</div>`}
+          </div>
         </section>
       `);
     }
@@ -1779,7 +1935,10 @@
     };
 
     for (const btn of root.querySelectorAll('[data-copy]')) {
-      btn.onclick = () => copyText(btn.getAttribute('data-copy') || '', btn);
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        copyText(btn.getAttribute('data-copy') || '', btn);
+      };
     }
     for (const btn of root.querySelectorAll('[data-jump-id]')) {
       btn.onclick = () => {
@@ -1787,6 +1946,52 @@
         syncUrl();
         renderCurrentView();
       };
+    }
+    if (isEpic) {
+      const openEpicQueue = (targetChildId = '') => {
+        const childFilter = state.epicChildFilter || '';
+        const list = epicChildren.filter((c) => {
+          if (childFilter === 'open') return c.status !== 'closed';
+          if (childFilter === 'closed') return c.status === 'closed';
+          return true;
+        });
+        if (!list.length) return;
+        queue = {
+          ids: list.map((c) => c.id),
+          metaById: {},
+          source: 'epic',
+          parentEpicId: b.id,
+          title: b.title || b.id,
+          project: state.project,
+          repo: state.repo,
+          batchIds: [],
+          visitedIds: [...visitedIds],
+        };
+        list.forEach((c) => {
+          queue.metaById[c.id] = { id: c.id, title: c.title || c.id, status: c.status || '', priority: c.priority ?? null };
+        });
+        saveQueue();
+        const nextId = targetChildId || list.find((c) => !visitedIds.has(c.id))?.id || list[0].id;
+        jumpToItem(nextId);
+      };
+      const reviewBtn = $('btn-epic-review');
+      if (reviewBtn) reviewBtn.onclick = () => openEpicQueue('');
+      for (const tab of root.querySelectorAll('[data-epic-child-filter]')) {
+        tab.onclick = () => {
+          state.epicChildFilter = tab.getAttribute('data-epic-child-filter') || '';
+          renderDetailItem(data);
+        };
+      }
+      for (const row of root.querySelectorAll('[data-epic-child-id]')) {
+        const childId = row.getAttribute('data-epic-child-id') || '';
+        row.onclick = () => openEpicQueue(childId);
+        row.onkeydown = (e) => {
+          if (e.target === row && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            openEpicQueue(childId);
+          }
+        };
+      }
     }
 
     if (b) {
@@ -2294,7 +2499,7 @@
       if (kind !== 'settings' && (snapshot.project !== state.project || snapshot.repo !== state.repo)) return false;
       if (kind === 'detail' && snapshot.id !== state.id) return false;
       if (kind === 'batch' && (JSON.stringify(snapshot.ids) !== JSON.stringify(state.ids) || snapshot.title !== state.title)) return false;
-      if (kind === 'list' && (snapshot.listStatusFilter !== state.listStatusFilter || snapshot.listQuery !== state.listQuery)) return false;
+      if (kind === 'list' && (snapshot.listStatusFilter !== state.listStatusFilter || (snapshot.listType || '') !== (state.listType || '') || snapshot.listQuery !== state.listQuery)) return false;
       $('btn-settings').setAttribute('aria-pressed', String(state.settingsOpen));
       if (kind === 'detail') {
         const data = snapshot.data;
@@ -2372,6 +2577,7 @@
       state.project = payload.project || '';
       state.repo = payload.repo || '';
       state.listStatusFilter = payload.status || '';
+      state.listType = payload.type || '';
       state.listQuery = payload.query || '';
       if (payload.view === 'batch' || state.ids.length) {
         queue = { ids: [...state.ids], batchIds: [...state.ids], metaById: {}, source: 'batch', title: state.title, project: state.project, repo: state.repo, visitedIds: [] };
@@ -2430,6 +2636,8 @@
       state.id = '';
       state.ids = [];
       state.title = '';
+      state.listType = '';
+      state.listStatusFilter = '';
       queue = { ids: [], metaById: {}, source: 'list', visitedIds: [] };
       visitedIds.clear();
       try { sessionStorage.removeItem(storageKey); } catch { /* unavailable */ }
@@ -2437,6 +2645,22 @@
       syncUrl();
       renderCurrentView();
     };
+    if ($('btn-epics')) {
+      $('btn-epics').onclick = () => {
+        state.settingsOpen = false;
+        state.id = '';
+        state.ids = [];
+        state.title = '';
+        state.listType = 'epic';
+        state.listStatusFilter = '';
+        queue = { ids: [], metaById: {}, source: 'list', visitedIds: [] };
+        visitedIds.clear();
+        try { sessionStorage.removeItem(storageKey); } catch { /* unavailable */ }
+        if (bridge) void bridge.clearReviewQueue().catch(() => {});
+        syncUrl();
+        renderCurrentView();
+      };
+    }
     $('btn-settings').onclick = () => {
       state.settingsOpen = !state.settingsOpen;
       void renderCurrentView();
@@ -2556,6 +2780,7 @@
       state.id = (p.get('id') || '').trim();
       state.ids = parseIds(p.get('ids'));
       state.title = (p.get('title') || '').trim();
+      state.listType = (p.get('view') === 'epics' || p.get('type') === 'epic') ? 'epic' : '';
       state.project = project;
       state.repo = repo;
       state.conversationId = conversationId;

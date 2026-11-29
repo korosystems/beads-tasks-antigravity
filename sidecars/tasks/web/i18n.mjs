@@ -35,9 +35,12 @@ const translations = {
   '{count}项': '{count} items', '当前页内无匹配 “{query}” 的任务': 'No tasks on this page match “{query}”', '正在读取': 'Loading', '读取失败': 'Failed to load', '读取设置失败': 'Failed to load settings', '初始化失败': 'Initialization failed', '简体中文': 'Simplified Chinese',
   '已开启输出 Sidecar 链接（下一轮对话生效）': 'Sidecar links enabled (effective on the next conversation turn)', '已关闭输出 Sidecar 链接（下一轮对话生效）': 'Sidecar links disabled (effective on the next conversation turn)', '设置保存失败: {error}': 'Failed to save settings: {error}',
   'Parent': 'Parent', 'Child': 'Child', 'Close reason': 'Close reason',
+  'Epics': 'Epics', '任务': 'Tasks', '进行中': 'Active', '已完成': 'Done', '未完成': 'Open', '子任务': 'Subtasks',
+  '暂无 Epic': 'No matching Epics', '查看 Epic': 'View Epic', '搜索 Epic ID / 标题 / 标签…': 'Search Epic ID / title / label…',
+  '该 Epic 下暂无子任务': 'No subtasks under this Epic', '该筛选条件下暂无子任务': 'No subtasks match the filter',
   'Summary': 'Summary', 'Description': 'Description', 'Acceptance Criteria': 'Acceptance Criteria', 'Relations': 'Relations', 'Latest Reply': 'Latest Reply', 'Notes': 'Notes', 'Copy': 'Copy', 'Project': 'Project', 'Assignee': 'Assignee', 'Created': 'Created', 'Updated': 'Updated', 'Closed': 'Closed', 'Close Bead': 'Close Bead', 'Reopen Bead': 'Reopen Bead',
 };
-const zhOverrides = { Parent: '父任务', Child: '子任务', 'Close reason': '关闭原因', Summary: '处理简介', Description: '描述', 'Acceptance Criteria': '验收标准', Relations: '关联关系', 'Latest Reply': '最新回复', Notes: '备注', Copy: '复制', Project: '项目', Assignee: '负责人', Created: '创建时间', Updated: '更新时间', Closed: '关闭时间', 'Close Bead': '关闭 Bead', 'Reopen Bead': '重开 Bead' };
+const zhOverrides = { Parent: '父任务', Child: '子任务', 'Close reason': '关闭原因', Epics: 'Epics', Summary: '处理简介', Description: '描述', 'Acceptance Criteria': '验收标准', Relations: '关联关系', 'Latest Reply': '最新回复', Notes: '备注', Copy: '复制', Project: '项目', Assignee: '负责人', Created: '创建时间', Updated: '更新时间', Closed: '关闭时间', 'Close Bead': '关闭 Bead', 'Reopen Bead': '重开 Bead' };
 export const MESSAGES = {
   en: Object.fromEntries(Object.entries(translations)),
   'zh-CN': Object.fromEntries(Object.keys(translations).map(key => [key, zhOverrides[key] || key])),

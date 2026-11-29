@@ -140,6 +140,8 @@ app.api('/api/list', async (data) => {
   const { primaryCtx, known } = await resolveContextAndFallbacks(data, app.config.conversationId);
   return { ...await fetchProjectList(primaryCtx, {
     status: data?.status,
+    type: data?.type,
+    includeClosed: data?.includeClosed === '1' || data?.includeClosed === 'true' || data?.includeClosed === true,
     query: data?.q,
     limit: data?.limit,
   }, requestDeps(data)), ...known };

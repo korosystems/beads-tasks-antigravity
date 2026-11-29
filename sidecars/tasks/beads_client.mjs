@@ -370,8 +370,85 @@ function contexts(primary, fallbacks) {
     return true;
   });
 }
-function item(id, ctx, bead) {
-  return { ok: true, id, kind: 'bead', project: summarizeProject(ctx), bead, taskDetail: null, relatedTasks: [], summary: '', structuredSummary: '', dispatchModel: { provider: '', model: '', label: '' } };
+export function compareNaturalIds(a, b) {
+  const sa = String(a ?? '');
+  const sb = String(b ?? '');
+  const pa = sa.split('.');
+  const pb = sb.split('.');
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    if (i >= pa.length) return -1;
+    if (i >= pb.length) return 1;
+    const xa = pa[i];
+    const xb = pb[i];
+    const na = /^\d+$/.test(xa) ? Number(xa) : NaN;
+    const nb = /^\d+$/.test(xb) ? Number(xb) : NaN;
+    if (!Number.isNaN(na) && !Number.isNaN(nb)) {
+      if (na !== nb) return na - nb;
+    } else if (xa !== xb) {
+      return xa.localeCompare(xb);
+    }
+  }
+  return 0;
+}
+
+export function computeEpicStats(children = [], epicStatus = '') {
+  const stats = { total: 0, closed: 0, open: 0, in_progress: 0, blocked: 0, deferred: 0, pct: 0 };
+  for (const child of Array.isArray(children) ? children : []) {
+    stats.total += 1;
+    const st = String(child?.status || '').toLowerCase();
+    if (st === 'closed') stats.closed += 1;
+    else if (st === 'in_progress') stats.in_progress += 1;
+    else if (st === 'blocked') stats.blocked += 1;
+    else if (st === 'deferred') stats.deferred += 1;
+    else stats.open += 1;
+  }
+  stats.pct = stats.total > 0 ? Math.round((stats.closed / stats.total) * 100) : (epicStatus === 'closed' ? 100 : 0);
+  return stats;
+}
+
+export function extractParentInfo(bead) {
+  const parentId = typeof bead?.parent === 'string' ? bead.parent.trim() : '';
+  if (!parentId) return null;
+  const deps = Array.isArray(bead?.dependencies) ? bead.dependencies : [];
+  const match = deps.find((d) => (d?.id || d?.depends_on_id) === parentId);
+  return {
+    id: parentId,
+    title: match?.title || '',
+    status: match?.status || '',
+    issue_type: match?.issue_type || '',
+  };
+}
+
+export function normalizeEpicChild(child, parentId = '') {
+  return {
+    id: child.id,
+    title: child.title || '',
+    status: child.status || 'open',
+    priority: child.priority ?? null,
+    issue_type: child.issue_type || 'task',
+    labels: Array.isArray(child.labels) ? child.labels : [],
+    parent: child.parent || parentId || '',
+    updated_at: child.updated_at || child.created_at || '',
+    task: null,
+  };
+}
+
+function item(id, ctx, bead, extra = {}) {
+  return {
+    ok: true,
+    id,
+    kind: 'bead',
+    project: summarizeProject(ctx),
+    bead,
+    parentInfo: extractParentInfo(bead),
+    ...extra,
+    taskDetail: null,
+    relatedTasks: [],
+    summary: '',
+    structuredSummary: '',
+    dispatchModel: { provider: '', model: '', label: '' },
+  };
 }
 async function showBead(id, ctx, deps = {}) {
   if (!ID_RE.test(id)) throw new Error('invalid bead id');
@@ -383,6 +460,20 @@ async function showBeadsBatch(rawIds, ctx, deps = {}) {
   if (!ids.length || !ctx?.bdDir || !(deps.existsSync || existsSync)(ctx.bdDir)) return new Map();
   return showBeadsBatchViaBd(ids, ctx, deps);
 }
+async function fetchEpicChildrenViaBd(epicId, ctx, deps = {}) {
+  if (!ctx?.bdDir || !(deps.existsSync || existsSync)(ctx.bdDir)) return [];
+  try {
+    const { stdout } = await execBd(['list', '--all', '--parent', epicId, '--json'], ctx, deps);
+    const parsed = parseJsonFromOutput(stdout);
+    const list = Array.isArray(parsed) ? parsed : [];
+    return list
+      .filter((b) => b?.id && b.id !== epicId)
+      .map((b) => normalizeEpicChild(b, epicId))
+      .sort((a, b) => compareNaturalIds(a.id, b.id));
+  } catch {
+    return [];
+  }
+}
 async function fetchItem(id, primary, fallbacks = [], deps = {}) {
   const cleanId = String(id || '').trim();
   if (!ID_RE.test(cleanId)) return { ok: false, id: cleanId, error: 'invalid task or bead id' };
@@ -390,7 +481,15 @@ async function fetchItem(id, primary, fallbacks = [], deps = {}) {
   for (const ctx of contexts(primary, fallbacks)) {
     try {
       const bead = await showBead(cleanId, ctx, deps);
-      if (bead) return item(cleanId, ctx, bead);
+      if (bead) {
+        const extra = {};
+        if (bead.issue_type === 'epic') {
+          const epicChildren = await fetchEpicChildrenViaBd(bead.id, ctx, deps);
+          extra.epicChildren = epicChildren;
+          extra.epicStats = computeEpicStats(epicChildren, bead.status);
+        }
+        return item(cleanId, ctx, bead, extra);
+      }
     } catch (err) { error = formatExecError(err); }
   }
   return { ok: false, id: cleanId, project: summarizeProject(primary), error: error || `未找到任务或 Bead: ${cleanId}` };
@@ -416,23 +515,81 @@ async function fetchBatch(rawIds, primary, fallbacks = [], deps = {}) {
   }
   return { ok: true, primaryProject: summarizeProject(primary), items, missing, counts };
 }
+async function fetchEpicStatusMapViaBd(ctx, deps = {}) {
+  if (!ctx?.bdDir || !(deps.existsSync || existsSync)(ctx.bdDir)) return new Map();
+  try {
+    const { stdout } = await execBd(['epic', 'status', '--json'], ctx, deps);
+    const parsed = parseJsonFromOutput(stdout);
+    const rows = Array.isArray(parsed) ? parsed : [];
+    const map = new Map();
+    for (const row of rows) {
+      const ep = row?.epic;
+      if (!ep?.id) continue;
+      const total = Number(row.total_children) || 0;
+      const closed = Number(row.closed_children) || 0;
+      const pct = total > 0 ? Math.round((closed / total) * 100) : (ep.status === 'closed' ? 100 : 0);
+      map.set(ep.id, { epic: ep, stats: { total, closed, pct, eligible_for_close: Boolean(row.eligible_for_close) } });
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
 async function fetchProjectList(ctx, opts = {}, deps = {}) {
   if (!ctx) return { ok: false, error: 'no project context resolved', items: [] };
   const limit = Math.max(1, Math.min(100, Number(opts.limit) || 40));
   const status = typeof opts.status === 'string' ? opts.status.trim() : '';
+  const typeFilter = typeof opts.type === 'string' ? opts.type.trim().toLowerCase() : '';
   const query = typeof opts.query === 'string' ? opts.query.trim().toLowerCase() : '';
-  const closedLoaded = status === 'closed' || Boolean(opts.includeClosed) || Boolean(query);
+  const closedLoaded = status === 'closed' || status === 'all' || Boolean(opts.includeClosed) || Boolean(query);
   let beads = [];
+  let epicStatusMap = new Map();
   if (ctx.bdDir && (deps.existsSync || existsSync)(ctx.bdDir)) {
     try {
-      const args = closedLoaded ? ['list', '--all', '--limit', String(limit), '--json'] : ['list', '--limit', String(limit), '--json'];
-      const parsed = parseJsonFromOutput((await execBd(args, ctx, deps)).stdout);
-      if (Array.isArray(parsed)) beads = parsed;
+      if (typeFilter === 'epic') {
+        const listArgs = closedLoaded
+          ? ['list', '--all', '--type', 'epic', '--limit', String(limit), '--json']
+          : ['list', '--type', 'epic', '--limit', String(limit), '--json'];
+        const [listRes, statusRes] = await Promise.all([
+          execBd(listArgs, ctx, deps),
+          fetchEpicStatusMapViaBd(ctx, deps),
+        ]);
+        const parsed = parseJsonFromOutput(listRes.stdout);
+        beads = Array.isArray(parsed) ? parsed : [];
+        epicStatusMap = statusRes;
+        const seen = new Set(beads.map((b) => b?.id).filter(Boolean));
+        for (const [id, entry] of epicStatusMap.entries()) {
+          if (!seen.has(id) && entry.epic) beads.push(entry.epic);
+        }
+      } else {
+        const args = closedLoaded ? ['list', '--all', '--limit', String(limit), '--json'] : ['list', '--limit', String(limit), '--json'];
+        const parsed = parseJsonFromOutput((await execBd(args, ctx, deps)).stdout);
+        if (Array.isArray(parsed)) beads = parsed;
+      }
     } catch (err) { return { ok: false, project: summarizeProject(ctx), error: formatExecError(err), items: [] }; }
   }
-  const items = beads.map((b) => ({ id: b.id, kind: 'bead', title: b.title, status: b.status, priority: b.priority, issue_type: b.issue_type, labels: Array.isArray(b.labels) ? b.labels : [], updated_at: b.updated_at || b.created_at || '', summary: '', dispatch_provider: '', dispatch_model: '', dispatch_model_label: '', task: null }))
+  const items = beads.map((b) => {
+    const epicEntry = epicStatusMap.get(b.id);
+    return {
+      id: b.id,
+      kind: 'bead',
+      title: b.title,
+      status: b.status,
+      priority: b.priority,
+      issue_type: b.issue_type,
+      parent: b.parent || '',
+      labels: Array.isArray(b.labels) ? b.labels : [],
+      updated_at: b.updated_at || b.created_at || '',
+      summary: '',
+      dispatch_provider: '',
+      dispatch_model: '',
+      dispatch_model_label: '',
+      ...(epicEntry ? { epic_stats: epicEntry.stats } : {}),
+      task: null,
+    };
+  })
     .sort((a,b) => String(b.updated_at).localeCompare(String(a.updated_at)))
-    .filter((b) => (closedLoaded || b.status !== 'closed') && (!status || b.status === status) && (!query || `${b.id} ${b.title} ${b.labels.join(' ')}`.toLowerCase().includes(query))).slice(0, limit);
+    .filter((b) => (closedLoaded || b.status !== 'closed') && (!status || status === 'all' || b.status === status) && (!typeFilter || String(b.issue_type || '').toLowerCase() === typeFilter) && (!query || `${b.id} ${b.title} ${b.labels.join(' ')} ${b.parent || ''}`.toLowerCase().includes(query))).slice(0, limit);
   return { ok: true, project: summarizeProject(ctx), closedLoaded, items };
 }
 export function createTasksClient(provider = null) {

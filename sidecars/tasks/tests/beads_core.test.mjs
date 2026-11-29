@@ -72,3 +72,64 @@ test('pure project resolver reads only the beads configuration and omits extensi
   assert.equal('db' in resolved, false);
   assert.equal('config' in resolved, false);
 });
+
+test('pure client supports epic list, epic children detail, and parentInfo', async () => {
+  const client = createTasksClient();
+  const deps = {
+    existsSync: () => true,
+    readFileSync: () => '{"dolt_mode":"embedded"}',
+    execFile: async (_bin, args) => {
+      if (args[0] === 'show' && args[2] === 'ep-1') {
+        return { stdout: JSON.stringify([{ id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic', priority: 1 }]) };
+      }
+      if (args[0] === 'show' && args[2] === 'ep-1.2') {
+        return {
+          stdout: JSON.stringify([{
+            id: 'ep-1.2',
+            title: 'Child Two',
+            status: 'open',
+            parent: 'ep-1',
+            dependencies: [{ id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic', dependency_type: 'parent-child' }],
+          }]),
+        };
+      }
+      if (args[0] === 'list' && args.includes('--parent')) {
+        return {
+          stdout: JSON.stringify([
+            { id: 'ep-1.10', title: 'Tenth', status: 'open', priority: 2, parent: 'ep-1' },
+            { id: 'ep-1.2', title: 'Second', status: 'closed', priority: 1, parent: 'ep-1' },
+          ]),
+        };
+      }
+      if (args[0] === 'list' && args.includes('--type')) {
+        return {
+          stdout: JSON.stringify([{ id: 'ep-2', title: 'Empty Epic', status: 'open', issue_type: 'epic', priority: 2 }]),
+        };
+      }
+      if (args[0] === 'epic' && args[1] === 'status') {
+        return {
+          stdout: JSON.stringify([
+            { epic: { id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic', priority: 1 }, total_children: 4, closed_children: 3, eligible_for_close: false },
+          ]),
+        };
+      }
+      return { stdout: '[]' };
+    },
+  };
+
+  const epicDetail = await client.fetchItem('ep-1', ctx, [], deps);
+  assert.equal(epicDetail.ok, true);
+  assert.deepEqual(epicDetail.epicChildren.map((c) => c.id), ['ep-1.2', 'ep-1.10']);
+  assert.deepEqual(epicDetail.epicStats, { total: 2, closed: 1, open: 1, in_progress: 0, blocked: 0, deferred: 0, pct: 50 });
+
+  const childDetail = await client.fetchItem('ep-1.2', ctx, [], deps);
+  assert.deepEqual(childDetail.parentInfo, { id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic' });
+
+  const epics = await client.fetchProjectList(ctx, { type: 'epic' }, deps);
+  assert.equal(epics.ok, true);
+  assert.equal(epics.items.length, 2);
+  const ep1 = epics.items.find((i) => i.id === 'ep-1');
+  assert.equal(ep1.epic_stats.total, 4);
+  assert.equal(ep1.epic_stats.closed, 3);
+  assert.equal(ep1.epic_stats.pct, 75);
+});

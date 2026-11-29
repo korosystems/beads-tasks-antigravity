@@ -51,6 +51,7 @@ function matchesPayload(url) {
   if (payload.view === 'detail') return url.searchParams.get('id') === payload.id;
   if (payload.view === 'batch') return url.searchParams.get('ids') === (payload.ids || []).join(',');
   return (url.searchParams.get('status') || '') === (payload.status || '') &&
+    (url.searchParams.get('type') || '') === (payload.type || '') &&
     (url.searchParams.get('q') || '') === (payload.query || '') &&
     (Number(url.searchParams.get('limit')) || 40) === (Number(payload.limit) || 40);
 }
