@@ -3397,6 +3397,7 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
     const stepsTotal = steps.length || (task?.steps_total ?? 0);
     const ts = b?.updated_at || task?.updated_at || b?.created_at || task?.created_at || '';
 
+    const modelVal = ext.resolveDispatchModelLabel?.(b, task, steps, item.dispatchModel?.label || '') || '';
     const parentId = b?.parent || '';
     const parentType = item.parentInfo?.issue_type || '';
     const parentTitle = item.parentInfo?.title || '';

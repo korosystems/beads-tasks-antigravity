@@ -587,3 +587,52 @@ test('buildScopeQuery preserves repo alongside project and renderProjectSelector
   assert.match(sel.innerHTML, /<option value="other" selected>Other<\/option>/);
 });
 
+test('renderBatchCard resolves dispatch model label and renders parent epic chip without throwing', () => {
+  const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const source = app.slice(app.indexOf('  function renderBatchCard('), app.indexOf('  async function loadBatchView('));
+  const chipCalls = [];
+  const context = {
+    t: (key) => key,
+    esc: String,
+    visitedIds: new Set(['jkr-1']),
+    ext: {
+      resolveDispatchModelLabel: (b, task, steps, fallback) => `${b.id}:${task.id}:${steps.length}:${fallback}`,
+      renderCardExtras: () => '<div class="extra-slot">ok</div>',
+    },
+    renderCardIdBadges: ({ beadId, taskId }) => `<span>${beadId}/${taskId}</span>`,
+    renderPriorityBadge: (p) => `<span>P${p}</span>`,
+    renderStatusBadge: (s) => `<span>${s}</span>`,
+    formatShortTime: (ts) => ts,
+    renderEpicProgressHtml: () => '',
+    buildCardChips: (labels, options) => {
+      chipCalls.push({ labels, options });
+      return `<span class="chip-model">${options.model}</span>`;
+    },
+  };
+  runInNewContext(`${source}\nthis.renderBatchCard = renderBatchCard;`, context);
+
+  const html = context.renderBatchCard({
+    id: 'jkr-1',
+    bead: { id: 'jkr-1', title: 'Fix batch view', status: 'in_progress', priority: 1, issue_type: 'task', parent: 'jkr-epic', labels: ['roscaelifer'] },
+    taskDetail: { task: { id: 'tsk-1', status: 'running', formula_name: 'implement', resolved_env: 'local' }, steps: [{ status: 'running' }] },
+    parentInfo: { issue_type: 'epic', title: 'Parent Epic' },
+    dispatchModel: { label: 'gpt-5' },
+    project: { id: 'jkr', name: 'JikeRental' },
+  });
+
+  assert.equal(chipCalls.length, 1);
+  assert.equal(chipCalls[0].options.model, 'jkr-1:tsk-1:1:gpt-5');
+  assert.match(html, /↑ Epic: jkr-epic/);
+  assert.match(html, /jkr-1:tsk-1:1:gpt-5/);
+  assert.match(html, /extra-slot/);
+
+  context.ext = {};
+  const plainHtml = context.renderBatchCard({
+    id: 'jkr-2',
+    bead: { id: 'jkr-2', title: 'Plain bead', status: 'open' },
+  });
+  assert.equal(chipCalls[1].options.model, '');
+  assert.match(plainHtml, /Plain bead/);
+});
+
+
