@@ -180,17 +180,27 @@ test('inline module in dist/app.html is syntactically valid', async (t) => {
   await execFileAsync(process.execPath, ['--check', file]);
 });
 
-test('issue tracker badges color open green and closed neutral', async () => {
+test('status badges color open green, done purple, and closed neutral', async () => {
   const css = await readFile(resolve('sidecars/tasks/web/styles.css'), 'utf8');
   const html = await readFile(resolve('mcp/dist/app.html'), 'utf8');
   const badge = (source, selector) => new RegExp(`[^{}]*\\${selector}\\b[^{}]*\\{([^}]*)\\}`).exec(source)?.[1] ?? '';
   for (const source of [css, html]) {
+    assert.match(source, /--rt-done:\s*#7c3aed/i, 'light theme must define --rt-done');
+    assert.match(source, /--rt-done:\s*#a78bfa/i, 'dark theme must define --rt-done');
     const open = badge(source, '.st-open');
     assert.match(open, /color:\s*var\(--rt-ok\)/, '.st-open must use --rt-ok');
     assert.match(open, /background:\s*color-mix\(in srgb, var\(--rt-ok\) 13%, transparent\)/);
+    assert.doesNotMatch(open, /--rt-done/);
+    const done = badge(source, '.st-done');
+    assert.ok(done, '.st-done must have its own badge rule');
+    assert.match(done, /color:\s*var\(--rt-done\)/, '.st-done must use --rt-done');
+    assert.match(done, /background:\s*color-mix\(in srgb, var\(--rt-done\) 13%, transparent\)/);
+    assert.match(done, /border-color:\s*color-mix\(in srgb, var\(--rt-done\) 35%, transparent\)/);
+    assert.doesNotMatch(done, /--rt-ok/);
     const closed = badge(source, '.st-closed');
     assert.ok(closed, '.st-closed must keep a badge rule');
     assert.doesNotMatch(closed, /--rt-ok/);
+    assert.doesNotMatch(closed, /--rt-done/);
     assert.match(closed, /color:\s*var\(--rt-(?:fg-muted|fg-2)\)/);
     assert.match(closed, /background:\s*var\(--rt-raised\)/);
     assert.match(closed, /border-color:\s*var\(--rt-border\)/);

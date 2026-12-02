@@ -79,6 +79,7 @@
   --rt-selected: color-mix(in srgb, var(--rt-primary) 14%, var(--rt-card));
   --rt-working: #2563eb;
   --rt-ok: var(--color-text-success, #15803d);
+  --rt-done: #7c3aed;
   --rt-warn: var(--color-text-warning, #b45309);
   --rt-err: var(--color-text-danger, #dc2626);
   --rt-font: var(--font-sans, var(--font-family, system-ui, -apple-system, BlinkMacSystemFont, sans-serif));
@@ -103,6 +104,7 @@
   --rt-selected: color-mix(in srgb, var(--rt-primary) 18%, var(--rt-raised));
   --rt-working: #5b9dff;
   --rt-ok: var(--color-text-success, #4ade80);
+  --rt-done: #a78bfa;
   --rt-warn: var(--color-text-warning, #f0a44a);
   --rt-err: var(--color-text-danger, #f87171);
 }
@@ -616,8 +618,8 @@ button.id-badge-task:hover {
 }
 
 /* Status badges follow inspector.js statusColor for workflow states. Issue tracker
-   states are the exception: `open` is the actionable green state while `closed`
-   recedes into the neutral gray group. */
+   states are the exception: `open` is the actionable green state, `done` uses
+   purple (`--rt-done`), and `closed` recedes into the neutral gray group. */
 .status-dot {
   width: 6px;
   height: 6px;
@@ -646,13 +648,18 @@ button.id-badge-task:hover {
   border-color: color-mix(in srgb, var(--rt-warn) 35%, transparent);
 }
 
-.st-done,
 .st-open,
 .st-approved,
 .st-review {
   color: var(--rt-ok);
   background: color-mix(in srgb, var(--rt-ok) 13%, transparent);
   border-color: color-mix(in srgb, var(--rt-ok) 35%, transparent);
+}
+
+.st-done {
+  color: var(--rt-done);
+  background: color-mix(in srgb, var(--rt-done) 13%, transparent);
+  border-color: color-mix(in srgb, var(--rt-done) 35%, transparent);
 }
 
 .st-failed,
