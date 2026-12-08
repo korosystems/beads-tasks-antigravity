@@ -1217,14 +1217,14 @@ mark.find-mark.is-active {
 }
 
 .btn-bead-close {
-  background: color-mix(in srgb, var(--rt-ok) 10%, transparent);
-  border-color: color-mix(in srgb, var(--rt-ok) 30%, transparent);
-  color: var(--rt-ok);
+  background: color-mix(in srgb, var(--rt-done) 10%, transparent);
+  border-color: color-mix(in srgb, var(--rt-done) 30%, transparent);
+  color: var(--rt-done);
 }
 
 .btn-bead-close:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--rt-ok) 17%, transparent);
-  border-color: color-mix(in srgb, var(--rt-ok) 42%, transparent);
+  background: color-mix(in srgb, var(--rt-done) 17%, transparent);
+  border-color: color-mix(in srgb, var(--rt-done) 42%, transparent);
 }
 
 :root[data-theme="dark"] .btn-bead-reopen {
@@ -1238,13 +1238,13 @@ mark.find-mark.is-active {
 }
 
 :root[data-theme="dark"] .btn-bead-close {
-  background: color-mix(in srgb, var(--rt-ok) 15%, transparent);
-  border-color: color-mix(in srgb, var(--rt-ok) 34%, transparent);
+  background: color-mix(in srgb, var(--rt-done) 15%, transparent);
+  border-color: color-mix(in srgb, var(--rt-done) 34%, transparent);
 }
 
 :root[data-theme="dark"] .btn-bead-close:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--rt-ok) 22%, transparent);
-  border-color: color-mix(in srgb, var(--rt-ok) 46%, transparent);
+  background: color-mix(in srgb, var(--rt-done) 22%, transparent);
+  border-color: color-mix(in srgb, var(--rt-done) 46%, transparent);
 }
 
 .section-block {
@@ -1312,8 +1312,8 @@ mark.find-mark.is-active {
 .close-reason-banner {
   padding: 8px 10px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--rt-ok) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rt-ok) 32%, transparent);
+  background: color-mix(in srgb, var(--rt-done) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rt-done) 32%, transparent);
   font-size: 12px;
   color: var(--rt-fg);
   word-break: break-word;

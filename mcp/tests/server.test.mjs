@@ -207,6 +207,44 @@ test('status badges color open green, done purple, and closed neutral', async ()
   }
 });
 
+test('bead close button and close-reason banner use --rt-done purple instead of --rt-ok green', async () => {
+  const css = await readFile(resolve('sidecars/tasks/web/styles.css'), 'utf8');
+  const html = await readFile(resolve('mcp/dist/app.html'), 'utf8');
+  const rule = (source, pattern) => pattern.exec(source)?.[1] ?? '';
+  for (const source of [css, html]) {
+    const closeBtn = rule(source, /\}\s+\.btn-bead-close\s*\{([^}]*)\}/);
+    assert.ok(closeBtn, '.btn-bead-close must have a standalone color rule');
+    assert.match(closeBtn, /color:\s*var\(--rt-done\)/);
+    assert.match(closeBtn, /background:\s*color-mix\(in srgb, var\(--rt-done\) 10%, transparent\)/);
+    assert.match(closeBtn, /border-color:\s*color-mix\(in srgb, var\(--rt-done\) 30%, transparent\)/);
+    assert.doesNotMatch(closeBtn, /--rt-ok/);
+
+    const closeBtnHover = rule(source, /(?:^|\n)\.btn-bead-close:hover:not\(:disabled\)\s*\{([^}]*)\}/);
+    assert.ok(closeBtnHover, '.btn-bead-close:hover:not(:disabled) must have a rule');
+    assert.match(closeBtnHover, /background:\s*color-mix\(in srgb, var\(--rt-done\) 17%, transparent\)/);
+    assert.match(closeBtnHover, /border-color:\s*color-mix\(in srgb, var\(--rt-done\) 42%, transparent\)/);
+    assert.doesNotMatch(closeBtnHover, /--rt-ok/);
+
+    const darkCloseBtn = rule(source, /:root\[data-theme="dark"\] \.btn-bead-close\s*\{([^}]*)\}/);
+    assert.ok(darkCloseBtn, ':root[data-theme="dark"] .btn-bead-close must have a rule');
+    assert.match(darkCloseBtn, /background:\s*color-mix\(in srgb, var\(--rt-done\) 15%, transparent\)/);
+    assert.match(darkCloseBtn, /border-color:\s*color-mix\(in srgb, var\(--rt-done\) 34%, transparent\)/);
+    assert.doesNotMatch(darkCloseBtn, /--rt-ok/);
+
+    const darkCloseBtnHover = rule(source, /:root\[data-theme="dark"\] \.btn-bead-close:hover:not\(:disabled\)\s*\{([^}]*)\}/);
+    assert.ok(darkCloseBtnHover, ':root[data-theme="dark"] .btn-bead-close:hover:not(:disabled) must have a rule');
+    assert.match(darkCloseBtnHover, /background:\s*color-mix\(in srgb, var\(--rt-done\) 22%, transparent\)/);
+    assert.match(darkCloseBtnHover, /border-color:\s*color-mix\(in srgb, var\(--rt-done\) 46%, transparent\)/);
+    assert.doesNotMatch(darkCloseBtnHover, /--rt-ok/);
+
+    const closeBanner = rule(source, /(?:^|\n)\.close-reason-banner\s*\{([^}]*)\}/);
+    assert.ok(closeBanner, '.close-reason-banner must have a rule');
+    assert.match(closeBanner, /background:\s*color-mix\(in srgb, var\(--rt-done\) 12%, transparent\)/);
+    assert.match(closeBanner, /border:\s*1px solid color-mix\(in srgb, var\(--rt-done\) 32%, transparent\)/);
+    assert.doesNotMatch(closeBanner, /--rt-ok/);
+  }
+});
+
 test('unknown tool and resource return errors', async (t) => {
   const { call, tool } = await fixture(t);
   assert.equal((await tool('does_not_exist')).isError, true);
