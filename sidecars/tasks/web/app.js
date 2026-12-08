@@ -1179,8 +1179,8 @@
 
         root.innerHTML = `
           <div class="toolbar">
-            <div class="segment-tabs" role="tablist">${filterTabs}</div>
-            ${items.length ? `<button type="button" class="btn btn-xs" id="btn-review-list">${t('逐条查看 ▶')}</button>` : ''}
+            <div class="segment-tabs segment-tabs-status" role="tablist">${filterTabs}</div>
+            ${items.length ? `<button type="button" class="btn btn-review-list toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>` : ''}
           </div>
           ${items.length ? `<div class="card-list">${items.map(renderBatchCard).join('')}</div>` : `<div class="empty-state">${t('当前筛选条件下无匹配任务')}</div>`}
           ${missingHtml}
@@ -1393,18 +1393,18 @@
               </svg>
             </button>
           </div>
-          <button id="btn-search" class="btn" type="button">${t('搜索')}</button>
+          <button id="btn-search" class="btn btn-primary btn-search" type="button">${t('搜索')}</button>
         </div>
         <div class="toolbar">
-          <div id="list-mode-tabs" class="segment-tabs" role="tablist">
+          <div id="list-mode-tabs" class="segment-tabs segment-tabs-mode" role="tablist">
             <button type="button" class="segment-tab ${!isEpicsMode ? 'active' : ''}" data-list-type="">${t('任务')}</button>
             <button type="button" class="segment-tab ${isEpicsMode ? 'active' : ''}" data-list-type="epic">${t('Epics')}</button>
           </div>
-          <button type="button" class="btn btn-xs hidden" id="btn-review-list">${t('逐条查看 ▶')}</button>
-          <div id="status-tabs" class="segment-tabs" role="tablist">
+          <div id="status-tabs" class="segment-tabs segment-tabs-status" role="tablist">
             ${statuses.map((s) => `<button type="button" class="segment-tab ${state.listStatusFilter === s.value ? 'active' : ''}" data-list-st="${s.value}">${s.label}</button>`).join('')}
           </div>
           ${isEpicsMode ? `<label class="epic-toggle-label"><input type="checkbox" id="chk-show-empty-epics" ${state.showEmptyEpics ? 'checked' : ''} /><span>${t('显示 0 子任务')}</span></label>` : ''}
+          <button type="button" class="btn btn-review-list hidden toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>
         </div>
       </div>
       <div id="list-container"></div>

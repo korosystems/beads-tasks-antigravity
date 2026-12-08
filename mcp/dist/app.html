@@ -766,6 +766,23 @@ button.id-badge-task:hover {
   gap: 8px;
 }
 
+.toolbar-action-end {
+  margin-left: auto;
+}
+
+.btn-search {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.btn-review-list {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
 /* Sidecar detail action bar: send the task context into the current conversation.
    Inside .detail-header it becomes a soft, integrated card footer band. */
 .agent-send-bar {
@@ -918,6 +935,61 @@ button.id-badge-task:hover {
   background: var(--rt-selected);
   color: var(--rt-fg);
   font-weight: 500;
+}
+
+.segment-tabs-mode {
+  background: color-mix(in srgb, var(--rt-primary) 7%, var(--rt-chrome));
+  border-color: color-mix(in srgb, var(--rt-primary) 26%, var(--rt-border));
+}
+
+.segment-tabs-mode .segment-tab {
+  color: color-mix(in srgb, var(--rt-primary) 65%, var(--rt-fg-muted));
+}
+
+.segment-tabs-mode .segment-tab:hover {
+  background: color-mix(in srgb, var(--rt-primary) 12%, transparent);
+  color: var(--rt-primary);
+}
+
+.segment-tabs-mode .segment-tab.active,
+.segment-tabs-mode .segment-tab.active:hover {
+  background: var(--rt-primary);
+  color: var(--rt-primary-fg);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--rt-primary) 30%, transparent);
+}
+
+:root[data-theme="dark"] .segment-tabs-mode {
+  background: color-mix(in srgb, var(--rt-primary) 12%, var(--rt-chrome));
+  border-color: color-mix(in srgb, var(--rt-primary) 32%, var(--rt-border));
+}
+
+:root[data-theme="dark"] .segment-tabs-mode .segment-tab {
+  color: color-mix(in srgb, var(--rt-primary) 55%, var(--rt-fg-muted));
+}
+
+.segment-tabs-status {
+  background: color-mix(in srgb, var(--rt-fg) 4%, var(--rt-chrome));
+  border-color: var(--rt-border);
+}
+
+.segment-tabs-status .segment-tab.active,
+.segment-tabs-status .segment-tab.active:hover {
+  background: var(--rt-card);
+  color: var(--rt-fg);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 0 0 1px color-mix(in srgb, var(--rt-fg) 10%, transparent);
+}
+
+:root[data-theme="dark"] .segment-tabs-status {
+  background: var(--rt-chrome);
+}
+
+:root[data-theme="dark"] .segment-tabs-status .segment-tab.active,
+:root[data-theme="dark"] .segment-tabs-status .segment-tab.active:hover {
+  background: color-mix(in srgb, var(--rt-fg) 12%, var(--rt-raised));
+  color: var(--rt-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rt-fg) 14%, transparent);
 }
 
 .seg-count {
@@ -3512,8 +3584,8 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
 
         root.innerHTML = `
           <div class="toolbar">
-            <div class="segment-tabs" role="tablist">${filterTabs}</div>
-            ${items.length ? `<button type="button" class="btn btn-xs" id="btn-review-list">${t('逐条查看 ▶')}</button>` : ''}
+            <div class="segment-tabs segment-tabs-status" role="tablist">${filterTabs}</div>
+            ${items.length ? `<button type="button" class="btn btn-review-list toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>` : ''}
           </div>
           ${items.length ? `<div class="card-list">${items.map(renderBatchCard).join('')}</div>` : `<div class="empty-state">${t('当前筛选条件下无匹配任务')}</div>`}
           ${missingHtml}
@@ -3726,18 +3798,18 @@ window.__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldR
               </svg>
             </button>
           </div>
-          <button id="btn-search" class="btn" type="button">${t('搜索')}</button>
+          <button id="btn-search" class="btn btn-primary btn-search" type="button">${t('搜索')}</button>
         </div>
         <div class="toolbar">
-          <div id="list-mode-tabs" class="segment-tabs" role="tablist">
+          <div id="list-mode-tabs" class="segment-tabs segment-tabs-mode" role="tablist">
             <button type="button" class="segment-tab ${!isEpicsMode ? 'active' : ''}" data-list-type="">${t('任务')}</button>
             <button type="button" class="segment-tab ${isEpicsMode ? 'active' : ''}" data-list-type="epic">${t('Epics')}</button>
           </div>
-          <button type="button" class="btn btn-xs hidden" id="btn-review-list">${t('逐条查看 ▶')}</button>
-          <div id="status-tabs" class="segment-tabs" role="tablist">
+          <div id="status-tabs" class="segment-tabs segment-tabs-status" role="tablist">
             ${statuses.map((s) => `<button type="button" class="segment-tab ${state.listStatusFilter === s.value ? 'active' : ''}" data-list-st="${s.value}">${s.label}</button>`).join('')}
           </div>
           ${isEpicsMode ? `<label class="epic-toggle-label"><input type="checkbox" id="chk-show-empty-epics" ${state.showEmptyEpics ? 'checked' : ''} /><span>${t('显示 0 子任务')}</span></label>` : ''}
+          <button type="button" class="btn btn-review-list hidden toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>
         </div>
       </div>
       <div id="list-container"></div>

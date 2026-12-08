@@ -245,6 +245,55 @@ test('bead close button and close-reason banner use --rt-done purple instead of 
   }
 });
 
+test('toolbar distinguishes mode vs status segment tabs and right-aligns review button', async () => {
+  const css = await readFile(resolve('sidecars/tasks/web/styles.css'), 'utf8');
+  const appJs = await readFile(resolve('sidecars/tasks/web/app.js'), 'utf8');
+  const html = await readFile(resolve('mcp/dist/app.html'), 'utf8');
+  const rule = (source, pattern) => pattern.exec(source)?.[1] ?? '';
+
+  for (const source of [css, html]) {
+    const endRule = rule(source, /(?:^|\n)\.toolbar-action-end\s*\{([^}]*)\}/);
+    assert.ok(endRule, '.toolbar-action-end must have a rule');
+    assert.match(endRule, /margin-left:\s*auto/);
+
+    const searchBtnRule = rule(source, /(?:^|\n)\.btn-search\s*\{([^}]*)\}/);
+    assert.ok(searchBtnRule, '.btn-search must have a rule');
+    assert.match(searchBtnRule, /height:\s*28px/);
+
+    const reviewBtnRule = rule(source, /(?:^|\n)\.btn-review-list\s*\{([^}]*)\}/);
+    assert.ok(reviewBtnRule, '.btn-review-list must have a rule');
+    assert.match(reviewBtnRule, /height:\s*28px/);
+    assert.match(reviewBtnRule, /font-size:\s*12px/);
+
+    const modeActive = rule(source, /\.segment-tabs-mode \.segment-tab\.active,\s*\.segment-tabs-mode \.segment-tab\.active:hover\s*\{([^}]*)\}/);
+    assert.ok(modeActive, '.segment-tabs-mode active rule must exist');
+    assert.match(modeActive, /background:\s*var\(--rt-primary\)/);
+    assert.match(modeActive, /color:\s*var\(--rt-primary-fg\)/);
+
+    const statusActive = rule(source, /(?:^|\n)\.segment-tabs-status \.segment-tab\.active,\s*\.segment-tabs-status \.segment-tab\.active:hover\s*\{([^}]*)\}/);
+    assert.ok(statusActive, '.segment-tabs-status active rule must exist');
+    assert.match(statusActive, /background:\s*var\(--rt-card\)/);
+    assert.doesNotMatch(statusActive, /--rt-primary|--rt-selected/);
+
+    const darkStatusActive = rule(source, /:root\[data-theme="dark"\] \.segment-tabs-status \.segment-tab\.active,\s*:root\[data-theme="dark"\] \.segment-tabs-status \.segment-tab\.active:hover\s*\{([^}]*)\}/);
+    assert.ok(darkStatusActive, 'dark .segment-tabs-status active rule must exist');
+    assert.match(darkStatusActive, /--rt-raised/);
+    assert.doesNotMatch(darkStatusActive, /--rt-primary|--rt-selected/);
+  }
+
+  for (const source of [appJs, html]) {
+    assert.match(source, /<button id="btn-search" class="btn btn-primary btn-search" type="button">/);
+    assert.match(
+      source,
+      /<div id="list-mode-tabs" class="segment-tabs segment-tabs-mode" role="tablist">[\s\S]*?<div id="status-tabs" class="segment-tabs segment-tabs-status" role="tablist">[\s\S]*?<button type="button" class="btn btn-review-list hidden toolbar-action-end" id="btn-review-list">/,
+    );
+    assert.match(
+      source,
+      /<div class="segment-tabs segment-tabs-status" role="tablist">\$\{filterTabs\}<\/div>[\s\S]*?class="btn btn-review-list toolbar-action-end" id="btn-review-list"/,
+    );
+  }
+});
+
 test('unknown tool and resource return errors', async (t) => {
   const { call, tool } = await fixture(t);
   assert.equal((await tool('does_not_exist')).isError, true);
