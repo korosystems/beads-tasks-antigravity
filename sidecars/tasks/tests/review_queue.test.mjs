@@ -58,7 +58,7 @@ test('host preload path and queue status styles are present', () => {
   const css = readFileSync(new URL('../web/styles.css', import.meta.url), 'utf8');
   assert.ok(html.includes('<script src="/preload.js"></script>'));
   assert.ok(!html.includes('/preload.js?'));
-  assert.ok(html.includes('/app.js?v=10'));
+  assert.ok(html.includes('/app.js?v=11'));
   assert.match(css, /\.skeleton-line\s*\{/);
   assert.match(css, /\.queue-rail\s+\.btn\.is-active\b/);
   assert.match(css, /\.queue-rail\s+\.btn\.is-visited\s*\{/);

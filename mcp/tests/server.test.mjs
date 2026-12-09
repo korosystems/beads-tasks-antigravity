@@ -294,6 +294,37 @@ test('toolbar distinguishes mode vs status segment tabs and right-aligns review 
   }
 });
 
+test('toolbar-stack sticks below topbar and excludes inline cards', async () => {
+  const css = await readFile(resolve('sidecars/tasks/web/styles.css'), 'utf8');
+  const appJs = await readFile(resolve('sidecars/tasks/web/app.js'), 'utf8');
+  const html = await readFile(resolve('mcp/dist/app.html'), 'utf8');
+  const rule = (source, pattern) => pattern.exec(source)?.[1] ?? '';
+
+  for (const source of [css, html]) {
+    const stackRule = rule(source, /(?:^|\n)\.toolbar-stack\s*\{([^}]*)\}/);
+    assert.ok(stackRule, '.toolbar-stack rule must exist');
+    assert.match(stackRule, /position:\s*sticky/);
+    assert.match(stackRule, /top:\s*var\(--rt-topbar-height,\s*47px\)/);
+    assert.match(stackRule, /z-index:\s*15/);
+    assert.match(stackRule, /background:\s*var\(--rt-bg\)/);
+
+    const stuckRule = rule(source, /(?:^|\n)\.toolbar-stack\.is-stuck\s*\{([^}]*)\}/);
+    assert.ok(stuckRule, '.toolbar-stack.is-stuck rule must exist');
+    assert.match(stuckRule, /border-bottom-color:\s*var\(--rt-border\)/);
+
+    assert.match(source, /\.is-mcp-inline \.toolbar-stack\s*\{[^}]*position:\s*static/);
+  }
+
+  for (const source of [appJs, html]) {
+    assert.match(source, /function syncStickyOffsets\(\)/);
+    assert.match(source, /function syncToolbarStuck\(\)/);
+    assert.match(
+      source,
+      /<div class="toolbar-stack">\s*<div class="toolbar">\s*<div class="segment-tabs segment-tabs-status" role="tablist">\$\{filterTabs\}<\/div>/,
+    );
+  }
+});
+
 test('unknown tool and resource return errors', async (t) => {
   const { call, tool } = await fixture(t);
   assert.equal((await tool('does_not_exist')).isError, true);

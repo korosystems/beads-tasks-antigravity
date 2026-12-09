@@ -751,6 +751,24 @@
     return chips.join('');
   }
 
+  function syncStickyOffsets() {
+    if (typeof document === 'undefined') return;
+    const topbar = document.querySelector?.('.topbar');
+    const topbarHeight = topbar ? Math.floor(topbar.getBoundingClientRect().height) : 0;
+    document.documentElement?.style?.setProperty('--rt-topbar-height', `${topbarHeight}px`);
+    const toolbar = document.querySelector?.('#app-root .toolbar-stack');
+    const toolbarHeight = toolbar ? Math.ceil(toolbar.getBoundingClientRect().height) : 0;
+    document.documentElement?.style?.setProperty('--rt-toolbar-height', `${toolbarHeight}px`);
+  }
+
+  function syncToolbarStuck() {
+    if (typeof document === 'undefined') return;
+    const toolbar = document.querySelector?.('#app-root .toolbar-stack');
+    if (!toolbar) return;
+    const scrollTop = Math.max(window.scrollY || 0, $('app-root')?.scrollTop || 0);
+    toolbar.classList.toggle('is-stuck', scrollTop > 4);
+  }
+
   function renderHeader(titleText, projectInfo) {
     $('view-title').textContent = titleText || 'Tasks';
     $('btn-epics')?.setAttribute('aria-pressed', String(!state.settingsOpen && !state.id && !state.ids.length && state.listType === 'epic'));
@@ -791,6 +809,7 @@
       batchNav.classList.add('hidden');
       batchNav.innerHTML = '';
     }
+    if (typeof syncStickyOffsets === 'function') syncStickyOffsets();
   }
 
   function renderCardIdBadges({ beadId = '', taskId = '', fallbackId = '' }) {
@@ -1178,9 +1197,11 @@
           : '';
 
         root.innerHTML = `
-          <div class="toolbar">
-            <div class="segment-tabs segment-tabs-status" role="tablist">${filterTabs}</div>
-            ${items.length ? `<button type="button" class="btn btn-review-list toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>` : ''}
+          <div class="toolbar-stack">
+            <div class="toolbar">
+              <div class="segment-tabs segment-tabs-status" role="tablist">${filterTabs}</div>
+              ${items.length ? `<button type="button" class="btn btn-review-list toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>` : ''}
+            </div>
           </div>
           ${items.length ? `<div class="card-list">${items.map(renderBatchCard).join('')}</div>` : `<div class="empty-state">${t('当前筛选条件下无匹配任务')}</div>`}
           ${missingHtml}
@@ -1197,6 +1218,8 @@
         if ($('btn-review-list')) $('btn-review-list').onclick = () => openFromList('');
         syncInPageFind({ scroll: false });
         restoreListPosition();
+        if (typeof syncStickyOffsets === 'function') syncStickyOffsets();
+        if (typeof syncToolbarStuck === 'function') syncToolbarStuck();
         saveViewPaint();
       };
 
@@ -1409,6 +1432,8 @@
       </div>
       <div id="list-container"></div>
     `;
+    if (typeof syncStickyOffsets === 'function') syncStickyOffsets();
+    if (typeof syncToolbarStuck === 'function') syncToolbarStuck();
 
     let lastEpicsData = snapshot || null;
 
@@ -2255,6 +2280,7 @@
     }
     if (findBar) {
       findBar.classList.toggle('hidden', !findState.open);
+      if (typeof syncStickyOffsets === 'function') syncStickyOffsets();
     }
     if (clearBtn && findInput) {
       clearBtn.classList.toggle('hidden', !findInput.value.trim());
@@ -2857,6 +2883,29 @@
       else if (queueAction === 'back') backToList();
       else if (queueAction === 'copy') void copyText(state.id);
     });
+
+    if (typeof syncStickyOffsets === 'function') syncStickyOffsets();
+    if (typeof syncToolbarStuck === 'function') syncToolbarStuck();
+    if (typeof ResizeObserver === 'function' && typeof document !== 'undefined') {
+      const topbarEl = document.querySelector?.('.topbar');
+      if (topbarEl) new ResizeObserver(() => { if (typeof syncStickyOffsets === 'function') syncStickyOffsets(); }).observe(topbarEl);
+    }
+    window.addEventListener?.('resize', () => { if (typeof syncStickyOffsets === 'function') syncStickyOffsets(); }, { passive: true });
+    let stickyScrollFrame = false;
+    const scheduleStickySync = () => {
+      if (stickyScrollFrame) return;
+      if (typeof window.requestAnimationFrame !== 'function') {
+        if (typeof syncToolbarStuck === 'function') syncToolbarStuck();
+        return;
+      }
+      stickyScrollFrame = true;
+      window.requestAnimationFrame(() => {
+        stickyScrollFrame = false;
+        if (typeof syncToolbarStuck === 'function') syncToolbarStuck();
+      });
+    };
+    window.addEventListener?.('scroll', scheduleStickySync, { passive: true });
+    $('app-root')?.addEventListener?.('scroll', scheduleStickySync, { passive: true });
 
     if (bridge) {
       await initMcpBridge();
