@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 export const MAX_AGENT_PROMPT_LEN = 64 * 1024;
@@ -33,7 +33,7 @@ export async function getConversationWorkspaces(conversationId, deps = {}) {
       if (typeof uri !== 'string') return [];
       try {
         if (uri.startsWith('file://')) return [resolve(fileURLToPath(uri))];
-        if (uri.startsWith('/')) return [resolve(uri)];
+        if (isAbsolute(uri)) return [resolve(uri)];
       } catch { /* Ignore malformed paths. */ }
       return [];
     });
