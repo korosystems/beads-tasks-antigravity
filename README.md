@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/korosystems/beads-tasks-antigravity)](https://github.com/korosystems/beads-tasks-antigravity/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[GitHub Repository](https://github.com/korosystems/beads-tasks-antigravity) · [Live Demo](https://korosystems.github.io/beads-tasks-antigravity/) · [Runbook (中文)](docs/RUNBOOK.md) · [Issues & Support](https://github.com/korosystems/beads-tasks-antigravity/issues) · [简体中文](README.zh-CN.md)
+[GitHub Repository](https://github.com/korosystems/beads-tasks-antigravity) · [Live Demo](https://korosystems.github.io/beads-tasks-antigravity/) · [5-Min Quickstart (中文)](docs/QUICKSTART.md) · [Runbook (中文)](docs/RUNBOOK.md) · [Issues & Support](https://github.com/korosystems/beads-tasks-antigravity/issues) · [简体中文](README.zh-CN.md)
 
 Inspect and manage Beads issues in Antigravity using interactive MCP Apps cards, a full-page board, and a clickable side panel.
 

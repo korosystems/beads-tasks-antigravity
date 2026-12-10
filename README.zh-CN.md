@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/korosystems/beads-tasks-antigravity)](https://github.com/korosystems/beads-tasks-antigravity/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[GitHub 仓库](https://github.com/korosystems/beads-tasks-antigravity) · [在线演示](https://korosystems.github.io/beads-tasks-antigravity/) · [使用手册 (Runbook)](docs/RUNBOOK.md) · [问题反馈与支持](https://github.com/korosystems/beads-tasks-antigravity/issues) · [English](README.md)
+[GitHub 仓库](https://github.com/korosystems/beads-tasks-antigravity) · [在线演示](https://korosystems.github.io/beads-tasks-antigravity/) · [5 分钟上手](docs/QUICKSTART.md) · [使用手册 (Runbook)](docs/RUNBOOK.md) · [问题反馈与支持](https://github.com/korosystems/beads-tasks-antigravity/issues) · [English](README.md)
 
 通过 Antigravity 的 MCP Apps 交互卡片、全页面看板和可点击侧栏查看并管理 Beads 问题。
 
