@@ -53,7 +53,10 @@ function matchesPayload(url) {
   return (url.searchParams.get('status') || '') === (payload.status || '') &&
     (url.searchParams.get('type') || '') === (payload.type || '') &&
     (url.searchParams.get('q') || '') === (payload.query || '') &&
-    (Number(url.searchParams.get('limit')) || 40) === (Number(payload.limit) || 40);
+    (Number(url.searchParams.get('limit')) || 40) === (Number(payload.limit) || 40) &&
+    (Number(url.searchParams.get('closedLimit')) || 0) === (Number(payload.closedLimit) || 0) &&
+    Boolean(url.searchParams.get('includeClosed') === '1' || url.searchParams.get('includeClosed') === 'true') === Boolean(payload.includeClosed) &&
+    Boolean(url.searchParams.get('includeEphemeral') === '1' || url.searchParams.get('includeEphemeral') === 'true') === Boolean(payload.includeEphemeral);
 }
 window.__tasksMcpBridge = {
   isMcpApp: true,
@@ -68,6 +71,9 @@ window.__tasksMcpBridge = {
     const args = Object.fromEntries(u.searchParams);
     if (args.ids) args.ids = args.ids.split(',').filter(Boolean);
     if (args.limit) args.limit = Number(args.limit);
+    if (args.closedLimit !== undefined && args.closedLimit !== '') args.closedLimit = Number(args.closedLimit);
+    if (args.includeClosed !== undefined) args.includeClosed = args.includeClosed === '1' || args.includeClosed === 'true';
+    if (args.includeEphemeral !== undefined) args.includeEphemeral = args.includeEphemeral === '1' || args.includeEphemeral === 'true';
     if (args.force) args.force = args.force === '1' || args.force === 'true';
     if (options.body) Object.assign(args, JSON.parse(options.body));
     const name = u.pathname === '/api/settings' ? (options.method?.toUpperCase() === 'POST' ? 'ui_update_settings' : 'ui_get_settings') : routes[u.pathname];

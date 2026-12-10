@@ -40,6 +40,16 @@ const translations = {
   '显示 0 子任务': 'Show 0',
   '该 Epic 下暂无子任务': 'No subtasks under this Epic', '该筛选条件下暂无子任务': 'No subtasks match the filter',
   'Summary': 'Summary', 'Description': 'Description', 'Acceptance Criteria': 'Acceptance Criteria', 'Relations': 'Relations', 'Latest Reply': 'Latest Reply', 'Notes': 'Notes', 'Copy': 'Copy', 'Project': 'Project', 'Assignee': 'Assignee', 'Created': 'Created', 'Updated': 'Updated', 'Closed': 'Closed', 'Close Bead': 'Close Bead', 'Reopen Bead': 'Reopen Bead',
+  '看板': 'Board', '加载全部': 'Load all', '最近': 'Recent',
+  '延迟': 'Deferred', '临时': 'Ephemeral', '全部项目': 'All Projects', '全部环境': 'All Envs',
+  '类型': 'Type', '重置筛选': 'Reset filters', '全页查看': 'Full page', '关闭详情': 'Close detail',
+  '该泳道暂无任务': 'No tasks in this lane', '展开全部已关闭': 'Load all closed',
+  '显示已完成': 'Show Done', '全部任务': 'All Issues', '依赖波次': 'Dependency Waves',
+  '显示临时': 'Show Ephemeral', '显示延迟': 'Show Deferred', '显示已关闭': 'Show Closed',
+  '个节点': 'nodes', '个波次': 'waves', '上游阻塞': 'Upstream Blocker', '下游解锁': 'Downstream Unlocked',
+  '被阻塞于': 'Blocked by', '解锁': 'Unlocks',
+  '暂无进行中的 Epic，可勾选上方“显示已完成”或“显示 0 子任务”': 'No active epics. Toggle "Show Done" or "Show 0" above.',
+  '当前筛选条件下无依赖节点': 'No issues match the current wave filters.',
 };
 const zhOverrides = { Parent: '父任务', Child: '子任务', 'Close reason': '关闭原因', Epics: 'Epics', Summary: '处理简介', Description: '描述', 'Acceptance Criteria': '验收标准', Relations: '关联关系', 'Latest Reply': '最新回复', Notes: '备注', Copy: '复制', Project: '项目', Assignee: '负责人', Created: '创建时间', Updated: '更新时间', Closed: '关闭时间', 'Close Bead': '关闭 Bead', 'Reopen Bead': '重开 Bead' };
 export const MESSAGES = {

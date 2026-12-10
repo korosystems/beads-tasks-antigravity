@@ -142,6 +142,8 @@ app.api('/api/list', async (data) => {
     status: data?.status,
     type: data?.type,
     includeClosed: data?.includeClosed === '1' || data?.includeClosed === 'true' || data?.includeClosed === true,
+    closedLimit: data?.closedLimit !== undefined && data?.closedLimit !== '' ? Number(data.closedLimit) : undefined,
+    includeEphemeral: data?.includeEphemeral === '1' || data?.includeEphemeral === 'true' || data?.includeEphemeral === true,
     query: data?.q,
     limit: data?.limit,
   }, requestDeps(data)), ...known };

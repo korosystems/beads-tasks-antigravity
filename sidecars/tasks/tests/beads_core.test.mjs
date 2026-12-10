@@ -161,3 +161,31 @@ test('pure client resolves parentInfo via bd show fallback when dependencies omi
   const detail = await client.fetchItem('ep-1.3', ctx, [], deps);
   assert.deepEqual(detail.parentInfo, { id: 'ep-1', title: 'Epic One', status: 'open', issue_type: 'epic' });
 });
+
+test('pure client fetchProjectList supports closedLimit and computes blocked_by/is_blocked', async () => {
+  const client = createTasksClient();
+  const deps = {
+    existsSync: () => true,
+    readFileSync: () => '{"dolt_mode":"embedded"}',
+    execFile: async (_bin, args) => {
+      if (args.includes('--status') && args.includes('closed')) {
+        return { stdout: JSON.stringify([{ id: 'b-closed', title: 'Closed', status: 'closed', priority: 2, issue_type: 'task', updated_at: '2026-12-09T00:00:00Z' }]) };
+      }
+      return {
+        stdout: JSON.stringify([
+          { id: 'b-open', title: 'Open', status: 'open', priority: 1, issue_type: 'task', updated_at: '2026-12-10T01:00:00Z' },
+          { id: 'b-blocked', title: 'Blocked', status: 'open', priority: 2, issue_type: 'task', dependencies: [{ issue_id: 'b-blocked', depends_on_id: 'b-open', type: 'blocks' }], updated_at: '2026-12-10T00:00:00Z' },
+        ]),
+      };
+    },
+  };
+
+  const res = await client.fetchProjectList(ctx, { limit: 250, closedLimit: 30 }, deps);
+  assert.equal(res.ok, true);
+  assert.equal(res.closedLoaded, false);
+  assert.equal(res.items.length, 3);
+  const blocked = res.items.find((i) => i.id === 'b-blocked');
+  assert.equal(blocked.is_blocked, true);
+  assert.deepEqual(blocked.blocked_by, ['b-open']);
+  assert.ok(res.items.some((i) => i.id === 'b-closed'));
+});

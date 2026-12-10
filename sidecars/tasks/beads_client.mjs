@@ -550,11 +550,13 @@ async function fetchEpicStatusMapViaBd(ctx, deps = {}) {
 }
 async function fetchProjectList(ctx, opts = {}, deps = {}) {
   if (!ctx) return { ok: false, error: 'no project context resolved', items: [] };
-  const limit = Math.max(1, Math.min(100, Number(opts.limit) || 40));
+  const limit = Math.max(1, Math.min(500, Number(opts.limit) || 40));
+  const closedLimit = Math.max(0, Math.min(500, Number(opts.closedLimit) || 0));
   const status = typeof opts.status === 'string' ? opts.status.trim() : '';
   const typeFilter = typeof opts.type === 'string' ? opts.type.trim().toLowerCase() : '';
   const query = typeof opts.query === 'string' ? opts.query.trim().toLowerCase() : '';
   const closedLoaded = status === 'closed' || status === 'all' || Boolean(opts.includeClosed) || Boolean(query);
+  const wantRecentClosed = !closedLoaded && closedLimit > 0;
   let beads = [];
   let epicStatusMap = new Map();
   if (ctx.bdDir && (deps.existsSync || existsSync)(ctx.bdDir)) {
@@ -574,6 +576,21 @@ async function fetchProjectList(ctx, opts = {}, deps = {}) {
         for (const [id, entry] of epicStatusMap.entries()) {
           if (!seen.has(id) && entry.epic) beads.push(entry.epic);
         }
+      } else if (wantRecentClosed) {
+        const [activeRes, closedRes] = await Promise.all([
+          execBd(['list', '--limit', String(limit), '--json'], ctx, deps),
+          execBd(['list', '--status', 'closed', '--limit', String(closedLimit), '--json'], ctx, deps),
+        ]);
+        const activeParsed = parseJsonFromOutput(activeRes.stdout);
+        const closedParsed = parseJsonFromOutput(closedRes.stdout);
+        const byId = new Map();
+        for (const b of Array.isArray(activeParsed) ? activeParsed : []) {
+          if (b?.id) byId.set(b.id, b);
+        }
+        for (const b of Array.isArray(closedParsed) ? closedParsed : []) {
+          if (b?.id && !byId.has(b.id)) byId.set(b.id, b);
+        }
+        beads = [...byId.values()];
       } else {
         const args = closedLoaded ? ['list', '--all', '--limit', String(limit), '--json'] : ['list', '--limit', String(limit), '--json'];
         const parsed = parseJsonFromOutput((await execBd(args, ctx, deps)).stdout);
@@ -582,10 +599,17 @@ async function fetchProjectList(ctx, opts = {}, deps = {}) {
     } catch (err) { return { ok: false, project: summarizeProject(ctx), error: formatExecError(err), items: [] }; }
   }
   const issueById = new Map(beads.filter((b) => b?.id).map((b) => [b.id, b]));
+  const openIssueIds = new Set(beads.filter((b) => b && b.status !== 'closed').map((b) => b.id));
   const items = beads.map((b) => {
     const epicEntry = epicStatusMap.get(b.id);
     const parentBead = b.parent ? issueById.get(b.parent) : null;
     const epicStats = epicEntry?.stats || (typeFilter === 'epic' && b.issue_type === 'epic' ? { total: 0, closed: 0, pct: b.status === 'closed' ? 100 : 0 } : null);
+    const rawBlocks = (Array.isArray(b.dependencies) ? b.dependencies : [])
+      .filter((d) => (d?.type || d?.dep_type) === 'blocks')
+      .map((d) => d?.depends_on_id || d?.id)
+      .filter(Boolean);
+    const blockedBy = b.status === 'closed' ? [] : rawBlocks.filter((depId) => openIssueIds.has(depId));
+    const isBlocked = b.status !== 'closed' && (b.status === 'blocked' || blockedBy.length > 0);
     return {
       id: b.id,
       kind: 'bead',
@@ -597,6 +621,10 @@ async function fetchProjectList(ctx, opts = {}, deps = {}) {
       parent_title: parentBead?.title || '',
       parent_type: parentBead?.issue_type || '',
       labels: Array.isArray(b.labels) ? b.labels : [],
+      blocked_by: blockedBy,
+      dep_blocks: rawBlocks,
+      is_blocked: isBlocked,
+      ephemeral: Boolean(b.ephemeral),
       updated_at: b.updated_at || b.created_at || '',
       summary: '',
       dispatch_provider: '',
@@ -607,8 +635,19 @@ async function fetchProjectList(ctx, opts = {}, deps = {}) {
     };
   })
     .sort((a,b) => String(b.updated_at).localeCompare(String(a.updated_at)))
-    .filter((b) => (closedLoaded || b.status !== 'closed') && (!status || status === 'all' || b.status === status) && (!typeFilter || String(b.issue_type || '').toLowerCase() === typeFilter) && (!query || `${b.id} ${b.title} ${b.labels.join(' ')} ${b.parent || ''}`.toLowerCase().includes(query))).slice(0, limit);
-  return { ok: true, project: summarizeProject(ctx), closedLoaded, items };
+    .filter((b) => (closedLoaded || wantRecentClosed || b.status !== 'closed') && (!status || status === 'all' || b.status === status) && (!typeFilter || String(b.issue_type || '').toLowerCase() === typeFilter) && (!query || `${b.id} ${b.title} ${b.labels.join(' ')} ${b.parent || ''}`.toLowerCase().includes(query)));
+  if (wantRecentClosed) {
+    const activeItems = items.filter((b) => b.status !== 'closed').slice(0, limit);
+    const closedItems = items.filter((b) => b.status === 'closed').slice(0, closedLimit);
+    return {
+      ok: true,
+      project: summarizeProject(ctx),
+      closedLoaded,
+      closedCounts: { loaded: closedItems.length, truncated: closedItems.length >= closedLimit },
+      items: [...activeItems, ...closedItems],
+    };
+  }
+  return { ok: true, project: summarizeProject(ctx), closedLoaded, items: items.slice(0, limit) };
 }
 export function createTasksClient(provider = null) {
   const defaults = { showBead, showBeadsBatch, fetchItem, fetchBatch, fetchProjectList, updateBeadStatus, appendBeadNote, updateBeadPriority, updateBeadLabel, invalidateCaches };

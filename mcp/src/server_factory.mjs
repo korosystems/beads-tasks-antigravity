@@ -48,7 +48,7 @@ const definitions = [
   ['ui_get_projects', common, []],
   ['ui_get_item', { ...common, id }, ['id']],
   ['ui_get_batch', { ...common, ids }, ['ids']],
-  ['ui_list_tasks', { ...common, status: { type: 'string' }, type: { type: 'string' }, q: { type: 'string' }, limit: { type: 'number' } }, []],
+  ['ui_list_tasks', { ...common, status: { type: 'string' }, type: { type: 'string' }, q: { type: 'string' }, limit: { type: 'number' }, includeClosed: { type: 'boolean' }, closedLimit: { type: 'number' }, includeEphemeral: { type: 'boolean' } }, []],
   ['ui_update_bead_status', { ...common, id, status: { type: 'string' }, currentStatus: { type: 'string' }, reason: { type: 'string' } }, ['id', 'status']],
   ['ui_update_bead_priority', { ...common, id, priority: { type: 'number' } }, ['id', 'priority']],
   ['ui_append_bead_note', { ...common, id, text: { type: 'string' } }, ['id', 'text']],
@@ -105,14 +105,41 @@ async function run(name, args) {
   if (name === 'ui_get_projects') return { ok: true, ...known };
   const item = () => fetchItem(args.id, primary, fallbacks, deps);
   const batch = () => fetchBatch(args.ids, primary, fallbacks, deps);
-  const list = () => primary ? fetchProjectList(primary, { status: args.status, ...(args.type ? { type: args.type } : {}), query: args.q || args.query, limit: args.limit }, deps) : Promise.resolve({ ok: true, items: [], project: null });
+  const isBareBoardList = name === 'open_tasks_board' && !args.id && !args.ids?.length && !args.status && !args.type && !args.query && !args.limit && args.includeClosed === undefined && args.closedLimit === undefined;
+  const listOpts = {
+    status: args.status,
+    ...(args.type ? { type: args.type } : {}),
+    query: args.q || args.query,
+    limit: isBareBoardList ? 250 : args.limit,
+    ...(args.includeClosed !== undefined ? { includeClosed: Boolean(args.includeClosed) } : {}),
+    ...(isBareBoardList ? { closedLimit: 30 } : (args.closedLimit !== undefined ? { closedLimit: Number(args.closedLimit) } : {})),
+    ...(args.includeEphemeral !== undefined ? { includeEphemeral: Boolean(args.includeEphemeral) } : {}),
+  };
+  const list = () => primary ? fetchProjectList(primary, listOpts, deps) : Promise.resolve({ ok: true, items: [], project: null });
   if (name === 'ui_get_item') return { ...await item(), ...known };
   if (name === 'ui_get_batch') return { ...await batch(), ...known };
   if (name === 'ui_list_tasks') return { ...await list(), ...known };
   if (modelNames.has(name)) {
     const view = name === 'show_task_card' || args.id ? 'detail' : name === 'show_task_batch' || args.ids?.length ? 'batch' : 'list';
     const data = view === 'detail' ? await item() : view === 'batch' ? await batch() : await list();
-    return { surface: name === 'open_tasks_board' ? 'board' : 'inline', view, id: args.id, ids: args.ids, title: args.title, project: args.project, repo: args.repo, status: args.status || '', type: args.type || '', query: args.query || '', limit: args.limit, data, ...known };
+    return {
+      surface: name === 'open_tasks_board' ? 'board' : 'inline',
+      view,
+      id: args.id,
+      ids: args.ids,
+      title: args.title,
+      project: args.project,
+      repo: args.repo,
+      status: args.status || '',
+      type: args.type || '',
+      query: args.query || '',
+      limit: listOpts.limit,
+      ...(listOpts.closedLimit !== undefined ? { closedLimit: listOpts.closedLimit } : {}),
+      ...(listOpts.includeClosed !== undefined ? { includeClosed: listOpts.includeClosed } : {}),
+      ...(listOpts.includeEphemeral !== undefined ? { includeEphemeral: listOpts.includeEphemeral } : {}),
+      data,
+      ...known,
+    };
   }
   const target = args.id || args.taskId;
   let ctx = primary;

@@ -62,6 +62,20 @@
     showEmptyEpics: false,
     epicChildFilter: '',
     listQuery: '',
+    surface: '',
+    boardLayout: '',
+    boardMode: 'beads',
+    boardPriorities: [],
+    boardTypes: [],
+    boardEnv: 'all',
+    boardShowDeferred: false,
+    boardShowEphemeral: false,
+    boardLoadAllClosed: false,
+    showDoneEpics: false,
+    selectedEpicId: '',
+    waveChainFocusId: '',
+    waveShowClosed: false,
+    inspectorId: '',
     busy: false,
     settingsOpen: false,
     settings: { version: 1, emitSidecarLinks: true, locale: 'auto' },
@@ -115,6 +129,8 @@
   let restorePosition = false;
   let visibleItems = [];
   let visibleSource = '';
+  let boardMutatedHandler = null;
+  let boardOpenInspectorHandler = null;
 
   function saveQueue() {
     queue.visitedIds = [...visitedIds];
@@ -769,9 +785,28 @@
     toolbar.classList.toggle('is-stuck', scrollTop > 4);
   }
 
+  function isBoardKanbanActive() {
+    const isBoardSurface = state.boardLayout === 'board' || (state.boardLayout === '' && state.surface === 'board');
+    if (!isBoardSurface) return false;
+    return (
+      !state.mcpInline &&
+      !state.settingsOpen &&
+      !state.id &&
+      !state.ids.length &&
+      state.listType !== 'epic'
+    );
+  }
+
+  function syncBoardBodyClass() {
+    if (typeof document === 'undefined' || !document.body?.classList) return;
+    document.body.classList.toggle('is-board-kanban', isBoardKanbanActive());
+  }
+
   function renderHeader(titleText, projectInfo) {
+    syncBoardBodyClass();
     $('view-title').textContent = titleText || 'Tasks';
-    $('btn-epics')?.setAttribute('aria-pressed', String(!state.settingsOpen && !state.id && !state.ids.length && state.listType === 'epic'));
+    const epicsActive = !state.settingsOpen && !state.id && !state.ids.length && (state.listType === 'epic' || (isBoardKanbanActive() && state.boardMode === 'epics'));
+    $('btn-epics')?.setAttribute('aria-pressed', String(epicsActive));
     const badge = $('project-badge');
     const sel = $('project-select');
     const selectedName = sel.selectedOptions[0]?.textContent;
@@ -1401,6 +1436,11 @@
           { value: 'closed', label: 'closed' },
         ];
 
+    if (typeof isBoardKanbanActive === 'function' && isBoardKanbanActive()) {
+      renderBoardKanbanView(snapshot, force);
+      return;
+    }
+
     root.innerHTML = `
       <div class="toolbar-stack">
         <div class="toolbar">
@@ -1427,11 +1467,20 @@
             ${statuses.map((s) => `<button type="button" class="segment-tab ${state.listStatusFilter === s.value ? 'active' : ''}" data-list-st="${s.value}">${s.label}</button>`).join('')}
           </div>
           ${isEpicsMode ? `<label class="epic-toggle-label"><input type="checkbox" id="chk-show-empty-epics" ${state.showEmptyEpics ? 'checked' : ''} /><span>${t('显示 0 子任务')}</span></label>` : ''}
+          ${state.surface === 'board' && !isEpicsMode ? `<button type="button" class="btn btn-xs" id="btn-switch-board" title="${t('看板')}">${t('看板')}</button>` : ''}
           <button type="button" class="btn btn-review-list hidden toolbar-action-end" id="btn-review-list">${t('逐条查看 ▶')}</button>
         </div>
       </div>
       <div id="list-container"></div>
     `;
+    const switchBoardBtn = $('btn-switch-board');
+    if (switchBoardBtn) {
+      switchBoardBtn.onclick = () => {
+        state.boardLayout = 'board';
+        syncBoardBodyClass();
+        void renderCurrentView();
+      };
+    }
     if (typeof syncStickyOffsets === 'function') syncStickyOffsets();
     if (typeof syncToolbarStuck === 'function') syncToolbarStuck();
 
@@ -1574,6 +1623,1091 @@
     saveViewPaint();
   }
 
+  const BEADS_BOARD_COLUMNS = [
+    { key: 'backlog', label: 'Backlog', accent: 'warn', emptyText: 'No deferred beads' },
+    { key: 'ready', label: 'Ready', accent: 'ok', emptyText: 'No ready beads' },
+    { key: 'in_progress', label: 'In Progress', accent: 'working', emptyText: 'No beads in progress' },
+    { key: 'blocked', label: 'Blocked', accent: 'err', emptyText: 'No blocked beads' },
+    { key: 'closed', label: 'Closed', accent: 'done', emptyText: 'No closed beads' },
+  ];
+
+  function getBoardModes() {
+    const extra = Array.isArray(ext.boardModes) ? ext.boardModes : [];
+    const modes = [
+      {
+        id: 'beads',
+        label: 'Beads',
+        supportsEnvFilter: false,
+        supportsEphemeralToggle: Boolean(ext.supportsEphemeralToggle),
+        columns: BEADS_BOARD_COLUMNS,
+        classifyItem(it) {
+          if (!it || String(it.issue_type || '').toLowerCase() === 'epic') return null;
+          if (it.status === 'closed') return 'closed';
+          if (it.status === 'deferred' || it.status === 'backlog') return 'backlog';
+          if (it.status === 'in_progress') return 'in_progress';
+          if (it.status === 'blocked' || it.is_blocked) return 'blocked';
+          return 'ready';
+        },
+      },
+      ...extra,
+      {
+        id: 'epics',
+        label: 'Epics',
+        isEpics: true,
+        supportsEnvFilter: false,
+        supportsEphemeralToggle: false,
+        columns: BEADS_BOARD_COLUMNS,
+        classifyItem(it) {
+          if (!it || String(it.issue_type || '').toLowerCase() !== 'epic') return null;
+          if (isEpicItemDone(it)) return 'closed';
+          if (it.status === 'deferred' || it.status === 'backlog') return 'backlog';
+          if (it.status === 'blocked' || it.is_blocked) return 'blocked';
+          const stats = it.epic_stats || {};
+          if (it.status === 'in_progress' || (stats.in_progress || 0) > 0 || (stats.closed || 0) > 0) return 'in_progress';
+          return 'ready';
+        },
+      },
+    ];
+    return modes;
+  }
+
+  function renderBoardSwitch({ id, label, checked, count }) {
+    return `
+      <button type="button" class="board-switch${checked ? ' is-on' : ''}" id="${esc(id)}" role="switch" aria-checked="${checked ? 'true' : 'false'}">
+        <span class="board-switch-track" aria-hidden="true"><span class="board-switch-thumb"></span></span>
+        <span class="board-switch-label">${esc(label)}${count !== undefined ? ` <span class="board-switch-count">(${count})</span>` : ''}</span>
+      </button>
+    `;
+  }
+
+  function renderBoardCard(it) {
+    const isEpic = String(it.issue_type || '').toLowerCase() === 'epic';
+    const task = it.task;
+    const isTaskOnly = it.kind === 'task' && !String(it.id).includes('-');
+    const cardIdText = task && it.kind === 'both' ? `${it.id} · #${String(task.id).slice(0, 8)}` : it.id;
+    const selected = state.inspectorId && state.inspectorId === it.id;
+    const { chips: extChips, labels: userLabels } = ext.buildExtraChips
+      ? ext.buildExtraChips(
+          {
+            labels: it.labels || [],
+            formula: task?.formula_name || (it.kind === 'task' ? it.issue_type : ''),
+            env: task?.resolved_env || '',
+            model: it.dispatch_model_label || '',
+            taskStatus: task?.status || '',
+            beadStatus: it.status || '',
+          },
+          { esc },
+        )
+      : { chips: [], labels: Array.isArray(it.labels) ? it.labels : [] };
+    const extraChips = [];
+    if (it.ephemeral) extraChips.push('<span class="chip lbl-ephemeral">ephemeral</span>');
+    if (it.parent) {
+      extraChips.push(`<button type="button" class="chip chip-epic-link mono" data-jump-id="${esc(it.parent)}" title="${esc(`${t('查看 Epic')}: ${it.parent}${it.parent_title ? ` · ${it.parent_title}` : ''}`)}">${esc(it.parent_type === 'epic' ? `epic:${it.parent}` : it.parent)}</button>`);
+    }
+    if (it.is_blocked || it.status === 'blocked') {
+      const n = Array.isArray(it.blocked_by) && it.blocked_by.length ? it.blocked_by.length : 1;
+      extraChips.push(`<span class="chip lbl-failed">blocked (${n})</span>`);
+    }
+    if (it.status === 'deferred') {
+      extraChips.push('<span class="chip lbl-deferred">deferred</span>');
+    }
+    if (isEpic && it.epic_stats) {
+      const st = it.epic_stats;
+      if (st.in_progress) extraChips.push(`<span class="chip chip-neutral mono">in_progress ${st.in_progress}</span>`);
+      if (st.open) extraChips.push(`<span class="chip chip-neutral mono">open ${st.open}</span>`);
+      if (st.blocked) extraChips.push(`<span class="chip chip-neutral mono">blocked ${st.blocked}</span>`);
+    }
+    const maxLabels = 3;
+    const shownLabels = userLabels.slice(0, maxLabels).map((l) => `<span class="chip ${labelClass(l)}">${esc(l)}</span>`);
+    if (userLabels.length > maxLabels) {
+      shownLabels.push(`<span class="chip chip-neutral">+${userLabels.length - maxLabels}</span>`);
+    }
+    const allChips = [...extraChips, ...extChips, ...shownLabels].join('');
+    const progressHtml = isEpic
+      ? renderEpicProgressHtml(it.epic_stats || { total: 0, closed: 0, pct: it.status === 'closed' ? 100 : 0 })
+      : (ext.renderCardExtras?.(it, { esc }) || '');
+
+    return `
+      <div class="task-card kanban-card${selected ? ' is-selected' : ''}" role="button" tabindex="0" data-open-id="${esc(it.id)}">
+        <div class="task-card-top kanban-card-top">
+          <div class="meta-row">
+            ${renderPriorityBadge(it.priority)}
+            <span class="mono kanban-card-id" title="${esc(cardIdText)}">${esc(cardIdText)}</span>
+            ${it.issue_type && !isTaskOnly && !isEpic ? `<span class="chip chip-neutral">${esc(it.issue_type)}</span>` : ''}
+          </div>
+          <button type="button" class="btn btn-xs btn-card-copy" data-copy="${esc(it.id)}" title="${t('复制 ID')}">${t('Copy')}</button>
+        </div>
+        <div class="task-card-title">${esc(it.title)}</div>
+        ${allChips ? `<div class="meta-row">${allChips}</div>` : ''}
+        ${progressHtml}
+      </div>
+    `;
+  }
+
+  function computeDependencyWaves(items) {
+    const byId = new Map();
+    for (const it of items) {
+      if (it?.id) byId.set(it.id, it);
+    }
+    const blockersOf = new Map();
+    const unlocksOf = new Map();
+    for (const key of byId.keys()) {
+      blockersOf.set(key, new Set());
+      unlocksOf.set(key, new Set());
+    }
+    for (const it of items) {
+      const id = it?.id;
+      if (!id) continue;
+      const deps = Array.isArray(it.dep_blocks) ? it.dep_blocks : (Array.isArray(it.blocked_by) ? it.blocked_by : []);
+      for (const bid of deps) {
+        if (bid && bid !== id && byId.has(bid)) {
+          blockersOf.get(id).add(bid);
+          unlocksOf.get(bid).add(id);
+        }
+      }
+    }
+    const inDegree = new Map();
+    for (const [id, deps] of blockersOf.entries()) {
+      inDegree.set(id, deps.size);
+    }
+    const waves = [];
+    const placed = new Set();
+    let frontier = [];
+    for (const [id, deg] of inDegree.entries()) {
+      if (deg === 0) frontier.push(id);
+    }
+    const sortIds = (ids) =>
+      ids.sort((a, b) => {
+        const ia = byId.get(a);
+        const ib = byId.get(b);
+        const pa = ia?.priority === null || ia?.priority === undefined ? 99 : Number(ia.priority);
+        const pb = ib?.priority === null || ib?.priority === undefined ? 99 : Number(ib.priority);
+        if (pa !== pb) return pa - pb;
+        return a < b ? -1 : a > b ? 1 : 0;
+      });
+    let waveIndex = 0;
+    while (frontier.length > 0) {
+      sortIds(frontier);
+      waves.push({
+        index: waveIndex,
+        label: `Wave ${waveIndex}`,
+        items: frontier.map((id) => byId.get(id)),
+      });
+      const nextFrontier = [];
+      for (const id of frontier) {
+        placed.add(id);
+        for (const child of unlocksOf.get(id) ?? []) {
+          const nextDeg = (inDegree.get(child) ?? 1) - 1;
+          inDegree.set(child, nextDeg);
+          if (nextDeg === 0 && !placed.has(child)) {
+            nextFrontier.push(child);
+          }
+        }
+      }
+      frontier = nextFrontier;
+      waveIndex += 1;
+    }
+    const remaining = [...byId.keys()].filter((id) => !placed.has(id));
+    if (remaining.length > 0) {
+      sortIds(remaining);
+      waves.push({
+        index: waveIndex,
+        label: `Wave ${waveIndex} (Cycle)`,
+        items: remaining.map((id) => byId.get(id)),
+      });
+    }
+    return {
+      waves,
+      blockersOf: new Map([...blockersOf.entries()].map(([k, v]) => [k, [...v]])),
+      unlocksOf: new Map([...unlocksOf.entries()].map(([k, v]) => [k, [...v]])),
+    };
+  }
+
+  function collectDependencyChain(rootId, blockersOf, unlocksOf) {
+    const upstream = new Set();
+    const downstream = new Set();
+    if (!rootId) return { upstream, downstream };
+    const walk = (start, map, out) => {
+      const stack = [...(map.get(start) ?? [])];
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        if (out.has(cur) || cur === rootId) continue;
+        out.add(cur);
+        for (const next of map.get(cur) ?? []) {
+          if (!out.has(next)) stack.push(next);
+        }
+      }
+    };
+    walk(rootId, blockersOf, upstream);
+    walk(rootId, unlocksOf, downstream);
+    return { upstream, downstream };
+  }
+
+  function renderBoardKanbanView(snapshot, force = false) {
+    if (findState.open && !normalizeFindQuery(findState.query)) closeFindBar({ restoreFocus: false });
+    ++viewRequestSeq;
+    const modes = getBoardModes();
+    if (!modes.some((m) => m.id === state.boardMode)) state.boardMode = modes[0].id;
+    renderHeader(state.boardMode === 'epics' ? t('Epics') : t('项目任务总览'), null);
+    const root = $('app-root');
+    let lastTasksBoardData = snapshot && state.boardMode !== 'epics' ? snapshot : null;
+    let lastEpicsBoardData = snapshot && state.boardMode === 'epics' ? snapshot : null;
+    let inspectorSeq = 0;
+
+    root.innerHTML = `
+      <div id="board-filter-bar" class="board-filter-bar"></div>
+      <div class="board-workspace">
+        <div id="kanban-board" class="kanban-board">
+          <div class="empty-state">${t('加载中…')}</div>
+        </div>
+        <aside id="board-inspector" class="board-inspector ${state.inspectorId ? '' : 'hidden'}" aria-label="Task detail">
+          <div class="board-inspector-head">
+            <span id="board-inspector-id" class="mono muted">${esc(state.inspectorId)}</span>
+            <div class="meta-row">
+              <button type="button" class="btn btn-xs" id="btn-inspector-full">${t('全页查看')}</button>
+              <button type="button" class="btn btn-xs btn-icon-only" id="btn-inspector-close" title="${t('关闭详情')} (Esc)" aria-label="${t('关闭详情')}">×</button>
+            </div>
+          </div>
+          <div id="board-inspector-body" class="board-inspector-body"></div>
+        </aside>
+      </div>
+    `;
+
+    const closeInspector = () => {
+      state.inspectorId = '';
+      boardMutatedHandler = null;
+      boardOpenInspectorHandler = null;
+      $('board-inspector')?.classList.add('hidden');
+      for (const c of $('kanban-board')?.querySelectorAll('.kanban-card.is-selected') || []) {
+        c.classList.remove('is-selected');
+      }
+    };
+
+    const openInspector = async (id, { forceDetail = false } = {}) => {
+      if (!id) return;
+      if (typeof window !== 'undefined' && window.innerWidth < 960) {
+        openFromList(id);
+        return;
+      }
+      state.inspectorId = id;
+      const aside = $('board-inspector');
+      const body = $('board-inspector-body');
+      const idLabel = $('board-inspector-id');
+      if (!aside || !body) {
+        openFromList(id);
+        return;
+      }
+      aside.classList.remove('hidden');
+      if (idLabel) idLabel.textContent = id;
+      for (const c of $('kanban-board')?.querySelectorAll('.kanban-card') || []) {
+        c.classList.toggle('is-selected', c.getAttribute('data-open-id') === id);
+      }
+      boardOpenInspectorHandler = (targetId) => void openInspector(targetId);
+      boardMutatedHandler = () => { void fetchBoard(true); };
+      const seq = ++inspectorSeq;
+      const cached = !forceDetail ? getCachedDetail(id) : null;
+      if (cached) {
+        renderDetailItem(cached, { targetRoot: body, embedded: true });
+        return;
+      }
+      body.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
+      try {
+        const data = await fetchDetail(id, { force: forceDetail });
+        if (seq !== inspectorSeq || state.inspectorId !== id) return;
+        if (!data || data.ok === false) {
+          body.innerHTML = `<div class="empty-state is-error">${esc(data?.error || t('读取失败'))}</div>`;
+          return;
+        }
+        rememberItem(data);
+        renderDetailItem(data, { targetRoot: body, embedded: true });
+      } catch (err) {
+        if (seq !== inspectorSeq || state.inspectorId !== id) return;
+        body.innerHTML = `<div class="empty-state is-error">${t('读取失败')}: ${esc(err.message)}</div>`;
+      }
+    };
+
+    if ($('btn-inspector-close')) $('btn-inspector-close').onclick = closeInspector;
+    if ($('btn-inspector-full')) $('btn-inspector-full').onclick = () => {
+      const target = state.inspectorId;
+      closeInspector();
+      if (target) openFromList(target);
+    };
+
+    const activeBoardData = () => (state.boardMode === 'epics' ? lastEpicsBoardData : lastTasksBoardData);
+
+    const bindFilterHeaderHandlers = (filterBar) => {
+      for (const btn of filterBar.querySelectorAll('[data-board-mode]')) {
+        btn.onclick = () => {
+          const next = btn.getAttribute('data-board-mode') || 'beads';
+          if (next === state.boardMode) return;
+          state.boardMode = next;
+          renderHeader(next === 'epics' ? t('Epics') : t('项目任务总览'), activeBoardData()?.project || null);
+          if ((next === 'epics' && (!lastEpicsBoardData || !lastTasksBoardData)) || (next !== 'epics' && !lastTasksBoardData)) {
+            void fetchBoard(false);
+          } else {
+            renderBoardColumnsAndFilters();
+          }
+        };
+      }
+      for (const btn of filterBar.querySelectorAll('[data-board-proj]')) {
+        btn.onclick = () => {
+          const projId = btn.getAttribute('data-board-proj') || '';
+          if (!projId || projId === state.project) return;
+          state.project = projId;
+          state.repo = '';
+          state.selectedEpicId = '';
+          state.waveChainFocusId = '';
+          lastTasksBoardData = null;
+          lastEpicsBoardData = null;
+          closeInspector();
+          renderProjectSelector();
+          syncUrl();
+          void fetchBoard(true);
+        };
+      }
+      const listLayoutBtn = $('btn-board-layout-list');
+      if (listLayoutBtn) {
+        listLayoutBtn.onclick = () => {
+          state.boardLayout = 'list';
+          if (state.boardMode === 'epics') state.listType = 'epic';
+          closeInspector();
+          syncBoardBodyClass();
+          void renderCurrentView();
+        };
+      }
+      const reviewBtn = $('btn-board-review');
+      if (reviewBtn) reviewBtn.onclick = () => openFromList('');
+    };
+
+    const renderEpicsDepsView = (filterBar, boardEl, projPills) => {
+      const epicsData = lastEpicsBoardData || { items: [] };
+      const tasksData = lastTasksBoardData || { items: [] };
+      const allEpics = (Array.isArray(epicsData.items) ? epicsData.items : [])
+        .filter((it) => String(it.issue_type || '').toLowerCase() === 'epic');
+      const allTasks = (Array.isArray(tasksData.items) ? tasksData.items : [])
+        .filter((it) => String(it.issue_type || '').toLowerCase() !== 'epic');
+
+      const visibleEpics = allEpics.filter((ep) => {
+        if (isEpicItemDone(ep)) return state.showDoneEpics;
+        if (isEpicItemEmpty(ep)) return state.showEmptyEpics;
+        return true;
+      });
+      if (state.selectedEpicId && !visibleEpics.some((ep) => ep.id === state.selectedEpicId)) {
+        state.selectedEpicId = '';
+        state.waveChainFocusId = '';
+      }
+      const selectedEpic = state.selectedEpicId
+        ? visibleEpics.find((ep) => ep.id === state.selectedEpicId) || null
+        : null;
+
+      // Accurate All Issues summary counts (incorporating omitted closed items if not all closed are loaded)
+      const activeNonEpicCount = allTasks.filter((it) => it.status !== 'closed' && (state.boardShowEphemeral || !it.ephemeral)).length;
+      const loadedClosedCount = allTasks.filter((it) => it.status === 'closed' && (state.boardShowEphemeral || !it.ephemeral)).length;
+      const omittedClosed = tasksData.closedCounts && !tasksData.closedLoaded
+        ? (state.boardShowEphemeral ? Number(tasksData.closedCounts.omitted_total || 0) : Number(tasksData.closedCounts.omitted_non_ephemeral || 0))
+        : 0;
+      const totalClosedCount = loadedClosedCount + omittedClosed;
+      const totalAllIssuesCount = activeNonEpicCount + totalClosedCount;
+      const allIssuesPct = totalAllIssuesCount > 0 ? Math.round((totalClosedCount / totalAllIssuesCount) * 100) : 0;
+
+      const query = state.listQuery.trim().toLowerCase();
+      const scopedItems = allTasks.filter((it) => {
+        if (!state.boardShowEphemeral && it.ephemeral) return false;
+        if (!state.boardShowDeferred && (it.status === 'deferred' || it.status === 'backlog')) return false;
+        if (!state.waveShowClosed && it.status === 'closed') return false;
+        if (selectedEpic) {
+          const inEpic = it.parent === selectedEpic.id || String(it.id).startsWith(`${selectedEpic.id}.`);
+          if (!inEpic) return false;
+        }
+        if (query) {
+          const hay = `${it.id} ${it.title} ${(it.labels || []).join(' ')} ${it.parent || ''} ${it.task?.id || ''}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      const { waves, blockersOf, unlocksOf } = computeDependencyWaves(scopedItems);
+      if (state.waveChainFocusId && !scopedItems.some((it) => it.id === state.waveChainFocusId)) {
+        state.waveChainFocusId = '';
+      }
+      const activeChainId = state.waveChainFocusId || '';
+      const { upstream, downstream } = collectDependencyChain(activeChainId, blockersOf, unlocksOf);
+
+      visibleItems = waves.flatMap((w) => w.items);
+      visibleSource = 'list';
+      visibleItems.forEach(rememberItem);
+
+      if (filterBar) {
+        filterBar.innerHTML = `
+          <div class="board-filter-row">
+            <div class="segment-tabs segment-tabs-mode" role="tablist">
+              ${modes.map((m) => `<button type="button" class="segment-tab ${state.boardMode === m.id ? 'active' : ''}" data-board-mode="${esc(m.id)}">${esc(t(m.label))}</button>`).join('')}
+            </div>
+            ${projPills}
+            <div class="board-row-actions">
+              <button type="button" class="btn btn-xs" id="btn-board-layout-list">${t('列表')}</button>
+              ${visibleItems.length ? `<button type="button" class="btn btn-xs btn-primary" id="btn-board-review">${t('逐条查看 ▶')}</button>` : ''}
+            </div>
+          </div>
+        `;
+        bindFilterHeaderHandlers(filterBar);
+      }
+
+      if (boardEl) {
+        boardEl.classList.add('is-deps-mode');
+        const epicFilteredCount = visibleEpics.length !== allEpics.length
+          ? `${visibleEpics.length}/${allEpics.length}`
+          : `${allEpics.length}`;
+        const showEphToggle = Boolean(ext.supportsEphemeralToggle);
+
+        const renderEpicSidebarCard = (ep) => {
+          const st = ep.epic_stats || { total: 0, closed: 0, pct: ep.status === 'closed' ? 100 : 0 };
+          const total = Math.max(0, Number(st.total) || 0);
+          const closed = Math.max(0, Number(st.closed) || 0);
+          const pct = typeof st.pct === 'number' ? Math.max(0, Math.min(100, st.pct)) : (total > 0 ? Math.round((closed / total) * 100) : 0);
+          const active = state.selectedEpicId === ep.id;
+          return `
+            <div class="deps-epic-card${active ? ' is-active' : ''}" role="button" tabindex="0" data-select-epic="${esc(ep.id)}">
+              <div class="deps-epic-card-top">
+                <span class="mono deps-epic-id">${esc(ep.id)}</span>
+                <span class="mono deps-epic-stat">${closed}/${total} (${pct}%)</span>
+              </div>
+              <div class="deps-epic-title">${esc(ep.title || ep.id)}</div>
+              <div class="progress-track epic-progress-track">
+                <div class="progress-fill${pct === 100 ? ' pf-ok' : ''}" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        };
+
+        const renderWaveCard = (it) => {
+          const isFocused = activeChainId === it.id;
+          const isUpstream = upstream.has(it.id);
+          const isDownstream = downstream.has(it.id);
+          const dimmed = Boolean(activeChainId) && !isFocused && !isUpstream && !isDownstream;
+          const blockers = blockersOf.get(it.id) ?? [];
+          const unlocks = unlocksOf.get(it.id) ?? [];
+          const waveStatus = it.task?.has_running_step
+            ? 'running'
+            : (it.task?.waiting_step_status || (it.is_blocked ? 'blocked' : it.status || 'open'));
+          const cls = [
+            'task-card',
+            'wave-node',
+            isFocused ? 'is-focused' : '',
+            isUpstream ? 'is-upstream' : '',
+            isDownstream ? 'is-downstream' : '',
+            dimmed ? 'is-dimmed' : '',
+            state.inspectorId === it.id ? 'is-selected' : '',
+          ].filter(Boolean).join(' ');
+
+          return `
+            <div class="${cls}" role="button" tabindex="0" data-open-id="${esc(it.id)}">
+              <div class="task-card-top kanban-card-top">
+                <div class="meta-row">
+                  <span class="mono deps-wave-node-id">${esc(it.id)}</span>
+                  ${renderPriorityBadge(it.priority)}
+                  ${it.ephemeral ? '<span class="chip lbl-ephemeral">ephemeral</span>' : ''}
+                </div>
+                ${renderStatusBadge(waveStatus)}
+              </div>
+              <div class="task-card-title">${esc(it.title || it.id)}</div>
+              ${isUpstream ? `<div class="wave-chain-tag is-upstream">↑ ${t('上游阻塞')}</div>` : ''}
+              ${isDownstream ? `<div class="wave-chain-tag is-downstream">↓ ${t('下游解锁')}</div>` : ''}
+              ${blockers.length ? `
+                <div class="wave-rel-row">
+                  <span class="wave-rel-label">${t('被阻塞于')}:</span>
+                  ${blockers.map((bid) => `<button type="button" class="wave-chip wave-chip-blocker mono" data-wave-jump="${esc(bid)}">${esc(bid)}</button>`).join('')}
+                </div>
+              ` : ''}
+              ${unlocks.length ? `
+                <div class="wave-rel-row">
+                  <span class="wave-rel-label">${t('解锁')}:</span>
+                  ${unlocks.map((uid) => `<button type="button" class="wave-chip wave-chip-unlocks mono" data-wave-jump="${esc(uid)}">${esc(uid)}</button>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        };
+
+        boardEl.innerHTML = `
+          <div class="deps-layout">
+            <aside class="deps-epic-sidebar">
+              <header class="deps-panel-head">
+                <div class="meta-row">
+                  <span class="deps-panel-title">${t('Epics')}</span>
+                  <span class="mono muted deps-panel-count">${esc(epicFilteredCount)}</span>
+                </div>
+              </header>
+              <div class="deps-sidebar-controls">
+                ${renderBoardSwitch({ id: 'btn-deps-show-done', label: t('显示已完成'), checked: state.showDoneEpics })}
+                ${renderBoardSwitch({ id: 'btn-deps-show-empty', label: t('显示 0 子任务'), checked: state.showEmptyEpics })}
+              </div>
+              <div class="deps-epic-list">
+                <div class="deps-epic-card${!state.selectedEpicId ? ' is-active' : ''}" role="button" tabindex="0" data-select-epic="">
+                  <div class="deps-epic-card-top">
+                    <span class="deps-epic-all-title">${t('全部任务')}</span>
+                    <span class="mono deps-epic-stat">${totalClosedCount}/${totalAllIssuesCount}</span>
+                  </div>
+                  <div class="progress-track epic-progress-track">
+                    <div class="progress-fill${allIssuesPct === 100 ? ' pf-ok' : ''}" style="width:${allIssuesPct}%"></div>
+                  </div>
+                </div>
+                ${visibleEpics.map(renderEpicSidebarCard).join('')}
+                ${visibleEpics.length === 0 ? `<div class="kanban-col-empty">${esc(allEpics.length ? t('暂无进行中的 Epic，可勾选上方“显示已完成”或“显示 0 子任务”') : t('暂无 Epic'))}</div>` : ''}
+              </div>
+            </aside>
+            <section class="deps-waves-panel">
+              <header class="deps-panel-head deps-waves-head">
+                <div class="meta-row">
+                  <span class="deps-panel-title">${t('依赖波次')} · ${esc(selectedEpic ? selectedEpic.id : t('全部任务'))}</span>
+                  <span class="mono muted deps-panel-count">${scopedItems.length} ${t('个节点')} · ${waves.length} ${t('个波次')}</span>
+                </div>
+                <div class="deps-waves-controls">
+                  <div class="search-box board-search-box deps-wave-search">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="7" cy="7" r="4.5"></circle>
+                      <path d="M10.5 10.5L14 14"></path>
+                    </svg>
+                    <input id="board-search-input" class="search-input" type="search" placeholder="${t('搜索 ID / 标题 / 标签…')}" value="${esc(state.listQuery)}" />
+                    <button id="btn-board-clear-search" class="search-clear ${state.listQuery ? '' : 'hidden'}" type="button" title="${t('清除搜索')}">×</button>
+                  </div>
+                  ${showEphToggle ? renderBoardSwitch({ id: 'btn-wave-ephemeral', label: t('显示临时'), checked: state.boardShowEphemeral }) : ''}
+                  ${renderBoardSwitch({ id: 'btn-wave-deferred', label: t('显示延迟'), checked: state.boardShowDeferred })}
+                  ${renderBoardSwitch({ id: 'btn-wave-closed', label: t('显示已关闭'), checked: state.waveShowClosed })}
+                </div>
+              </header>
+              <div class="deps-waves-board">
+                ${waves.length ? waves.map((wave) => `
+                  <section class="wave-col" data-wave-index="${wave.index}">
+                    <header class="kanban-col-head">
+                      <span class="kanban-col-title">${esc(wave.label)}</span>
+                      <span class="kanban-col-count mono">${wave.items.length}</span>
+                    </header>
+                    <div class="kanban-col-body">
+                      ${wave.items.map(renderWaveCard).join('')}
+                    </div>
+                  </section>
+                `).join('') : `<div class="empty-state">${t('当前筛选条件下无依赖节点')}</div>`}
+              </div>
+            </section>
+          </div>
+        `;
+
+        const doneSwitch = $('btn-deps-show-done');
+        if (doneSwitch) {
+          doneSwitch.onclick = () => {
+            state.showDoneEpics = !state.showDoneEpics;
+            renderBoardColumnsAndFilters();
+          };
+        }
+        const emptySwitch = $('btn-deps-show-empty');
+        if (emptySwitch) {
+          emptySwitch.onclick = () => {
+            state.showEmptyEpics = !state.showEmptyEpics;
+            saveView();
+            renderBoardColumnsAndFilters();
+          };
+        }
+        const waveEph = $('btn-wave-ephemeral');
+        if (waveEph) {
+          waveEph.onclick = () => {
+            state.boardShowEphemeral = !state.boardShowEphemeral;
+            void fetchBoard(true);
+          };
+        }
+        const waveDef = $('btn-wave-deferred');
+        if (waveDef) {
+          waveDef.onclick = () => {
+            state.boardShowDeferred = !state.boardShowDeferred;
+            renderBoardColumnsAndFilters();
+          };
+        }
+        const waveClosed = $('btn-wave-closed');
+        if (waveClosed) {
+          waveClosed.onclick = () => {
+            state.waveShowClosed = !state.waveShowClosed;
+            if (state.waveShowClosed && !tasksData.closedLoaded) {
+              void fetchBoard(true);
+            } else {
+              renderBoardColumnsAndFilters();
+            }
+          };
+        }
+        const searchInput = $('board-search-input');
+        const clearBtn = $('btn-board-clear-search');
+        if (searchInput) {
+          searchInput.oninput = () => {
+            state.listQuery = searchInput.value;
+            clearBtn?.classList.toggle('hidden', !searchInput.value.trim());
+            const selStart = searchInput.selectionStart;
+            const selEnd = searchInput.selectionEnd;
+            renderBoardColumnsAndFilters();
+            const nextInput = $('board-search-input');
+            if (nextInput) {
+              nextInput.focus();
+              if (typeof selStart === 'number') nextInput.setSelectionRange(selStart, selEnd);
+            }
+          };
+        }
+        if (clearBtn) {
+          clearBtn.onclick = () => {
+            state.listQuery = '';
+            renderBoardColumnsAndFilters();
+            $('board-search-input')?.focus();
+          };
+        }
+
+        for (const epCard of boardEl.querySelectorAll('[data-select-epic]')) {
+          const selectEpic = () => {
+            const epId = epCard.getAttribute('data-select-epic') || '';
+            if (!epId) {
+              state.selectedEpicId = '';
+              state.waveChainFocusId = '';
+              renderBoardColumnsAndFilters();
+              return;
+            }
+            if (state.selectedEpicId !== epId) {
+              state.selectedEpicId = epId;
+              state.waveChainFocusId = '';
+              renderBoardColumnsAndFilters();
+              void openInspector(epId);
+            } else if (state.inspectorId !== epId) {
+              renderBoardColumnsAndFilters();
+              void openInspector(epId);
+            } else {
+              state.selectedEpicId = '';
+              state.waveChainFocusId = '';
+              closeInspector();
+              renderBoardColumnsAndFilters();
+            }
+          };
+          epCard.onclick = selectEpic;
+          epCard.onkeydown = (e) => {
+            if (e.target === epCard && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              selectEpic();
+            }
+          };
+        }
+
+        for (const jumpBtn of boardEl.querySelectorAll('[data-wave-jump]')) {
+          jumpBtn.onclick = (e) => {
+            e.stopPropagation();
+            const targetId = jumpBtn.getAttribute('data-wave-jump') || '';
+            if (!targetId) return;
+            state.waveChainFocusId = targetId;
+            renderBoardColumnsAndFilters();
+            void openInspector(targetId);
+          };
+        }
+
+        for (const card of boardEl.querySelectorAll('.wave-node[data-open-id]')) {
+          const handleOpen = () => {
+            const nodeId = card.getAttribute('data-open-id') || '';
+            state.waveChainFocusId = state.waveChainFocusId === nodeId ? '' : nodeId;
+            renderBoardColumnsAndFilters();
+            void openInspector(nodeId);
+          };
+          card.onclick = (e) => {
+            if (e.target?.closest?.('[data-wave-jump]')) return;
+            handleOpen();
+          };
+          card.onkeydown = (e) => {
+            if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              handleOpen();
+            }
+          };
+        }
+      }
+      syncInPageFind({ scroll: false });
+    };
+
+    const renderBoardColumnsAndFilters = () => {
+      const activeMode = modes.find((m) => m.id === state.boardMode) || modes[0];
+      const isEpicsBoard = Boolean(activeMode.isEpics);
+      const activeId = state.project || state.activeProjectId;
+      const projPills = state.projects.length > 1
+        ? `<div class="board-pill-group">
+            ${state.projects.map((p) => {
+              const selected = (p.id === activeId) || (p.name === state.project);
+              const color = projectColorFor(p.id || p.name);
+              return `<button type="button" class="filter-pill ${selected ? 'active' : ''}" data-board-proj="${esc(p.id)}"><span class="project-dot" style="background:${color};"></span>${esc(p.name)}</button>`;
+            }).join('')}
+          </div>`
+        : '';
+
+      const filterBar = $('board-filter-bar');
+      const boardEl = $('kanban-board');
+
+      if (isEpicsBoard) {
+        renderEpicsDepsView(filterBar, boardEl, projPills);
+        return;
+      }
+
+      boardEl?.classList.remove('is-deps-mode');
+      const data = activeBoardData() || { items: [], envs: [] };
+      const allItems = Array.isArray(data.items) ? data.items : [];
+      const showEnvBar = Boolean(activeMode.supportsEnvFilter && Array.isArray(data.envs) && data.envs.length > 0);
+      const showEphToggle = Boolean(activeMode.supportsEphemeralToggle || ext.supportsEphemeralToggle);
+
+      // Available issue types (excluding epic, and excluding ephemeral/standalone task formulas when ephemeral is OFF)
+      const preferredTypes = ['bug', 'feature', 'task', 'chore', 'decision'];
+      const typeSet = new Set();
+      for (const it of allItems) {
+        const tp = String(it.issue_type || '').toLowerCase();
+        if (!tp || tp === 'epic') continue;
+        if (!state.boardShowEphemeral && (it.ephemeral || it.kind === 'task')) continue;
+        typeSet.add(tp);
+      }
+      const typeOptions = [...typeSet].sort((a, b) => {
+        const ai = preferredTypes.indexOf(a);
+        const bi = preferredTypes.indexOf(b);
+        return (ai < 0 ? preferredTypes.length : ai) - (bi < 0 ? preferredTypes.length : bi) || a.localeCompare(b);
+      });
+      state.boardTypes = state.boardTypes.filter((tp) => typeSet.has(tp));
+      if (showEnvBar && state.boardEnv !== 'all' && !data.envs.some((e) => e.name === state.boardEnv)) {
+        state.boardEnv = 'all';
+      }
+
+      const deferredCount = allItems.filter((it) => {
+        if (String(it.issue_type || '').toLowerCase() === 'epic') return false;
+        if (!state.boardShowEphemeral && it.ephemeral) return false;
+        return it.status === 'deferred' || it.status === 'backlog';
+      }).length;
+
+      const query = state.listQuery.trim().toLowerCase();
+      const filteredItems = allItems.filter((it) => {
+        if (String(it.issue_type || '').toLowerCase() === 'epic') return false;
+        if (!state.boardShowEphemeral && it.ephemeral) return false;
+        if (!state.boardShowDeferred && (it.status === 'deferred' || it.status === 'backlog')) return false;
+        if (state.boardPriorities.length && (it.priority === null || it.priority === undefined || !state.boardPriorities.includes(Number(it.priority)))) {
+          return false;
+        }
+        if (state.boardTypes.length && !state.boardTypes.includes(String(it.issue_type || '').toLowerCase())) {
+          return false;
+        }
+        if (showEnvBar && state.boardEnv !== 'all') {
+          const itemEnv = it.task?.resolved_env || '';
+          if (itemEnv !== state.boardEnv) return false;
+        }
+        if (query) {
+          const hay = `${it.id} ${it.title} ${(it.labels || []).join(' ')} ${it.parent || ''} ${it.task?.id || ''} ${it.task?.formula_name || ''} ${it.dispatch_model_label || ''}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      const columns = activeMode.columns.filter((col) => state.boardShowDeferred || col.key !== 'backlog');
+      const grouped = Object.fromEntries(columns.map((col) => [col.key, []]));
+      for (const it of filteredItems) {
+        const colKey = activeMode.classifyItem(it);
+        if (colKey && grouped[colKey]) grouped[colKey].push(it);
+      }
+      for (const col of columns) {
+        grouped[col.key].sort((a, b) => {
+          if (col.key !== 'closed') {
+            const pa = a.priority === null || a.priority === undefined ? 99 : Number(a.priority);
+            const pb = b.priority === null || b.priority === undefined ? 99 : Number(b.priority);
+            if (pa !== pb) return pa - pb;
+          }
+          return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+        });
+      }
+
+      visibleItems = columns.flatMap((col) => grouped[col.key]);
+      visibleSource = 'list';
+      visibleItems.forEach(rememberItem);
+
+      const hasActiveFilters =
+        state.boardPriorities.length > 0 ||
+        state.boardTypes.length > 0 ||
+        (showEnvBar && state.boardEnv !== 'all') ||
+        Boolean(query);
+
+      if (filterBar) {
+        const runningLimitInfo = (() => {
+          if (!showEnvBar) return null;
+          const envs = data.envs || [];
+          const scoped = state.boardEnv === 'all' ? envs : envs.filter((e) => e.name === state.boardEnv);
+          const maxTotal = scoped.reduce((sum, e) => sum + (Number(e.max_running) || 0), 0);
+          const curTotal = scoped.reduce((sum, e) => sum + (Number(e.running_work_steps) || 0), 0);
+          return maxTotal > 0 ? { cur: curTotal, max: maxTotal, atCap: curTotal >= maxTotal } : null;
+        })();
+
+        filterBar.innerHTML = `
+          <div class="board-filter-row">
+            <div class="segment-tabs segment-tabs-mode" role="tablist">
+              ${modes.map((m) => `<button type="button" class="segment-tab ${state.boardMode === m.id ? 'active' : ''}" data-board-mode="${esc(m.id)}">${esc(t(m.label))}</button>`).join('')}
+            </div>
+            ${projPills}
+            <div class="board-row-actions">
+              <button type="button" class="btn btn-xs" id="btn-board-layout-list">${t('列表')}</button>
+              ${visibleItems.length ? `<button type="button" class="btn btn-xs btn-primary" id="btn-board-review">${t('逐条查看 ▶')}</button>` : ''}
+            </div>
+          </div>
+          <div class="board-filter-row">
+            ${showEnvBar ? `
+              <div class="segment-tabs segment-tabs-filter" role="group" aria-label="Env">
+                <button type="button" class="segment-tab ${state.boardEnv === 'all' ? 'active' : ''}" data-board-env="all">${t('全部环境')}</button>
+                ${data.envs.map((e) => `<button type="button" class="segment-tab ${state.boardEnv === e.name ? 'active' : ''}" data-board-env="${esc(e.name)}">${esc(e.name)}</button>`).join('')}
+              </div>
+            ` : ''}
+            <div class="board-switches-group">
+              ${showEphToggle ? renderBoardSwitch({ id: 'btn-board-ephemeral', label: t('临时'), checked: state.boardShowEphemeral }) : ''}
+              ${renderBoardSwitch({ id: 'btn-board-deferred', label: t('延迟'), checked: state.boardShowDeferred, count: deferredCount })}
+            </div>
+            <div class="board-search-wrap">
+              <div class="search-box board-search-box">
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.5"></circle>
+                  <path d="M10.5 10.5L14 14"></path>
+                </svg>
+                <input id="board-search-input" class="search-input" type="search" placeholder="${t('搜索 ID / 标题 / 标签…')}" value="${esc(state.listQuery)}" />
+                <button id="btn-board-clear-search" class="search-clear ${state.listQuery ? '' : 'hidden'}" type="button" title="${t('清除搜索')}">×</button>
+              </div>
+            </div>
+          </div>
+          <div class="board-filter-row board-filter-row-secondary">
+            <div class="board-pill-group">
+              <span class="board-filter-label">${t('优先级')}</span>
+              <div class="segment-tabs segment-tabs-filter" role="group" aria-label="${t('优先级')}">
+                <button type="button" class="segment-tab ${state.boardPriorities.length === 0 ? 'active' : ''}" data-board-prio="all">${t('全部')}</button>
+                ${[0, 1, 2, 3, 4].map((p) => `<button type="button" class="segment-tab ${state.boardPriorities.includes(p) ? 'active' : ''}" data-board-prio="${p}">P${p}</button>`).join('')}
+              </div>
+            </div>
+            ${typeOptions.length ? `
+              <div class="board-pill-group">
+                <span class="board-filter-label">${t('类型')}</span>
+                <div class="segment-tabs segment-tabs-filter" role="group" aria-label="${t('类型')}">
+                  <button type="button" class="segment-tab ${state.boardTypes.length === 0 ? 'active' : ''}" data-board-type="all">${t('全部')}</button>
+                  ${typeOptions.map((tp) => `<button type="button" class="segment-tab ${state.boardTypes.includes(tp) ? 'active' : ''}" data-board-type="${esc(tp)}">${esc(tp)}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${hasActiveFilters ? `<button type="button" class="btn btn-xs btn-ghost" id="btn-board-reset">${t('重置筛选')}</button>` : ''}
+          </div>
+        `;
+
+        bindFilterHeaderHandlers(filterBar);
+
+        const defBtn = $('btn-board-deferred');
+        if (defBtn) {
+          defBtn.onclick = () => {
+            state.boardShowDeferred = !state.boardShowDeferred;
+            renderBoardColumnsAndFilters();
+          };
+        }
+        const ephBtn = $('btn-board-ephemeral');
+        if (ephBtn) {
+          ephBtn.onclick = () => {
+            state.boardShowEphemeral = !state.boardShowEphemeral;
+            void fetchBoard(true);
+          };
+        }
+        const searchInput = $('board-search-input');
+        const clearBtn = $('btn-board-clear-search');
+        if (searchInput) {
+          searchInput.oninput = () => {
+            state.listQuery = searchInput.value;
+            clearBtn?.classList.toggle('hidden', !searchInput.value.trim());
+            const selStart = searchInput.selectionStart;
+            const selEnd = searchInput.selectionEnd;
+            renderBoardColumnsAndFilters();
+            const nextInput = $('board-search-input');
+            if (nextInput) {
+              nextInput.focus();
+              if (typeof selStart === 'number') nextInput.setSelectionRange(selStart, selEnd);
+            }
+          };
+        }
+        if (clearBtn) {
+          clearBtn.onclick = () => {
+            state.listQuery = '';
+            renderBoardColumnsAndFilters();
+            $('board-search-input')?.focus();
+          };
+        }
+
+        for (const btn of filterBar.querySelectorAll('[data-board-env]')) {
+          btn.onclick = () => {
+            state.boardEnv = btn.getAttribute('data-board-env') || 'all';
+            renderBoardColumnsAndFilters();
+          };
+        }
+        for (const btn of filterBar.querySelectorAll('[data-board-prio]')) {
+          btn.onclick = () => {
+            const val = btn.getAttribute('data-board-prio');
+            if (val === 'all') state.boardPriorities = [];
+            else {
+              const num = Number(val);
+              state.boardPriorities = state.boardPriorities.includes(num)
+                ? state.boardPriorities.filter((p) => p !== num)
+                : [...state.boardPriorities, num];
+            }
+            renderBoardColumnsAndFilters();
+          };
+        }
+        for (const btn of filterBar.querySelectorAll('[data-board-type]')) {
+          btn.onclick = () => {
+            const val = btn.getAttribute('data-board-type');
+            if (val === 'all') state.boardTypes = [];
+            else {
+              state.boardTypes = state.boardTypes.includes(val)
+                ? state.boardTypes.filter((tp) => tp !== val)
+                : [...state.boardTypes, val];
+            }
+            renderBoardColumnsAndFilters();
+          };
+        }
+        const resetBtn = $('btn-board-reset');
+        if (resetBtn) {
+          resetBtn.onclick = () => {
+            state.boardPriorities = [];
+            state.boardTypes = [];
+            state.boardEnv = 'all';
+            state.listQuery = '';
+            renderBoardColumnsAndFilters();
+          };
+        }
+
+        if (boardEl) {
+          const omitted = data.closedCounts
+            ? (state.boardShowEphemeral ? Number(data.closedCounts.omitted_total || 0) : Number(data.closedCounts.omitted_non_ephemeral || 0))
+            : 0;
+          boardEl.innerHTML = columns.map((col) => {
+            const colItems = grouped[col.key] || [];
+            const isClosed = col.key === 'closed';
+            const canLoadAll = isClosed && !data.closedLoaded && !state.boardLoadAllClosed && (omitted > 0 || data.closedCounts?.truncated || colItems.length >= 30);
+            const countLabel = isClosed && omitted > 0 && !data.closedLoaded
+              ? `${colItems.length} / ${colItems.length + omitted}`
+              : (isClosed && !data.closedLoaded && data.closedCounts?.truncated ? `${colItems.length}+` : String(colItems.length));
+            const capChip = col.key === 'running' && runningLimitInfo
+              ? `<span class="kanban-cap-chip ${runningLimitInfo.atCap ? 'is-cap' : ''}">${runningLimitInfo.cur}/${runningLimitInfo.max}</span>`
+              : '';
+            const loadAllBtn = canLoadAll
+              ? `<button type="button" class="btn btn-xs btn-board-load-closed" data-load-closed="all">${t('加载全部')}</button>`
+              : (isClosed && state.boardLoadAllClosed
+                  ? `<button type="button" class="btn btn-xs btn-board-load-closed" data-load-closed="recent">${t('最近')}</button>`
+                  : '');
+            return `
+              <section class="kanban-col" data-col-key="${esc(col.key)}">
+                <header class="kanban-col-head">
+                  <div class="kanban-col-title-wrap">
+                    <span class="kanban-dot dot-${esc(col.accent)}"></span>
+                    <span class="kanban-col-title">${esc(col.label)}</span>
+                  </div>
+                  <div class="kanban-col-meta">
+                    ${capChip}
+                    ${loadAllBtn}
+                    <span class="kanban-col-count mono">${esc(countLabel)}</span>
+                  </div>
+                </header>
+                <div class="kanban-col-body">
+                  ${colItems.length ? colItems.map(renderBoardCard).join('') : `<div class="kanban-col-empty">${esc(t(col.emptyText) || t('该泳道暂无任务'))}</div>`}
+                </div>
+              </section>
+            `;
+          }).join('');
+
+          for (const btn of boardEl.querySelectorAll('[data-load-closed]')) {
+            btn.onclick = () => {
+              state.boardLoadAllClosed = btn.getAttribute('data-load-closed') === 'all';
+              void fetchBoard(true);
+            };
+          }
+          for (const btn of boardEl.querySelectorAll('[data-copy]')) {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              copyText(btn.getAttribute('data-copy') || '', btn);
+            };
+          }
+          for (const btn of boardEl.querySelectorAll('[data-jump-id]')) {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              const targetId = btn.getAttribute('data-jump-id') || '';
+              if (targetId) void openInspector(targetId);
+            };
+          }
+          for (const card of boardEl.querySelectorAll('[data-open-id]')) {
+            const handleOpen = () => void openInspector(card.getAttribute('data-open-id') || '');
+            card.onclick = (e) => {
+              if (e.target?.closest?.('[data-copy], [data-jump-id]')) return;
+              handleOpen();
+            };
+            card.onkeydown = (e) => {
+              if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                handleOpen();
+              }
+            };
+          }
+        }
+      }
+      syncInPageFind({ scroll: false });
+    };
+
+    const fetchBoard = async (forceRefresh = false) => {
+      const seq = ++viewRequestSeq;
+      const isEpicsBoard = state.boardMode === 'epics';
+      const boardEl = $('kanban-board');
+      if ((!activeBoardData() || (isEpicsBoard && !lastTasksBoardData)) && boardEl) {
+        boardEl.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
+      }
+      setRefreshing(true);
+      try {
+        const tasksQuery = buildScopeQuery({
+          limit: isEpicsBoard ? 500 : 250,
+          closedLimit: (state.boardLoadAllClosed || (isEpicsBoard && state.waveShowClosed)) ? '' : 30,
+          includeClosed: (state.boardLoadAllClosed || (isEpicsBoard && state.waveShowClosed)) ? 1 : '',
+          includeEphemeral: state.boardShowEphemeral ? 1 : '',
+          force: forceRefresh ? 1 : '',
+        });
+        if (isEpicsBoard) {
+          const epicsQuery = buildScopeQuery({
+            type: 'epic',
+            status: 'all',
+            limit: 250,
+            force: forceRefresh ? 1 : '',
+          });
+          const [epicsData, tasksData] = await Promise.all([
+            (!lastEpicsBoardData || forceRefresh) ? requestJson(`/api/list?${epicsQuery}`) : Promise.resolve(lastEpicsBoardData),
+            (!lastTasksBoardData || forceRefresh) ? requestJson(`/api/list?${tasksQuery}`) : Promise.resolve(lastTasksBoardData),
+          ]);
+          if (seq !== viewRequestSeq) return;
+          applyProjectsMeta(epicsData);
+          renderHeader(t('Epics'), epicsData.project);
+          lastEpicsBoardData = epicsData;
+          lastTasksBoardData = tasksData;
+        } else {
+          const data = await requestJson(`/api/list?${tasksQuery}`);
+          if (seq !== viewRequestSeq) return;
+          applyProjectsMeta(data);
+          renderHeader(t('项目任务总览'), data.project);
+          lastTasksBoardData = data;
+        }
+        renderBoardColumnsAndFilters();
+        saveView();
+        if (state.inspectorId) void openInspector(state.inspectorId, { forceDetail: forceRefresh });
+      } catch (err) {
+        if (seq !== viewRequestSeq) return;
+        applyProjectsMeta(err?.data);
+        if (boardEl) boardEl.innerHTML = `<div class="empty-state is-error">${t('列表加载失败')}: ${esc(err.message)}</div>`;
+      } finally {
+        if (seq === viewRequestSeq) setRefreshing(false);
+      }
+    };
+
+    if (activeBoardData() && (!isEpicsActive() || lastTasksBoardData) && !force) {
+      renderBoardColumnsAndFilters();
+    } else {
+      void fetchBoard(force);
+    }
+    function isEpicsActive() {
+      return state.boardMode === 'epics';
+    }
+  }
+
   function extractLatestReply(td, steps) {
     if (td?.reply && String(td.reply).trim()) return String(td.reply);
     if (td?.task?.reply && String(td.task.reply).trim()) return String(td.task.reply);
@@ -1713,8 +2847,8 @@
   const BEAD_REOPEN_ICON = '<svg class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3.2-6.9"/><path d="M3 4v5h5"/></svg>';
   const BEAD_CLOSE_ICON = '<svg class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M8.4 12.3l2.5 2.5 4.7-5"/></svg>';
 
-  function renderDetailItem(data) {
-    if (state.mcpInline && !state.inlineExpandedDetail) {
+  function renderDetailItem(data, { targetRoot = null, embedded = false } = {}) {
+    if (!embedded && state.mcpInline && !state.inlineExpandedDetail) {
       renderInlineCard(data);
       return;
     }
@@ -1722,13 +2856,13 @@
     const td = data.taskDetail;
     const actionCacheKey = cacheKey(data.id);
     const task = td?.task || null;
-    const root = $('app-root');
+    const root = targetRoot || $('app-root');
     const steps = Array.isArray(td?.steps) ? td.steps : [];
     const events = Array.isArray(td?.events) ? td.events : [];
     const related = Array.isArray(data.relatedTasks) ? data.relatedTasks : [];
 
     const headId = b?.id || task?.id || data.id;
-    renderHeader(headId, data.project);
+    if (!embedded) renderHeader(headId, data.project);
 
     const labels = Array.isArray(b?.labels) ? b.labels : [];
     const deps = Array.isArray(b?.dependencies) ? b.dependencies : [];
@@ -2008,7 +3142,7 @@
       `);
     }
 
-    if (queue.ids.includes(state.id)) {
+    if (!embedded && queue.ids.includes(state.id)) {
       const { prev, next } = queueNeighbors(state.id, queue);
       const preview = (id) => `<span class="queue-preview-id">${esc(id)}</span>`;
       blocks.push(`<section class="detail-queue-footer"><button type="button" class="btn queue-footer-btn" id="footer-prev" ${prev ? '' : 'disabled'}><span class="queue-preview-label">← ${t('上一条')}</span>${prev ? preview(prev) : ''}</button><button type="button" class="btn btn-primary queue-footer-btn" id="footer-next"><span class="queue-preview-label">${next ? `${t('下一条')} →` : t('已到队尾 · 返回列表')}</span>${next ? preview(next) : ''}</button></section>`);
@@ -2056,6 +3190,12 @@
       cacheVersions.set(actionCacheKey, (cacheVersions.get(actionCacheKey) || 0) + 1);
       inflightItemRequests.delete(actionCacheKey);
       detailCache.set(actionCacheKey, { data: item, fetchedAt: Date.now() });
+      if (embedded) {
+        rememberItem(item);
+        renderDetailItem(item, { targetRoot: root, embedded: true });
+        boardMutatedHandler?.(item);
+        return;
+      }
       if (state.id === data.id && cacheKey(data.id) === actionCacheKey) {
         detailRequestSeq += 1;
         viewRequestSeq += 1;
@@ -2074,7 +3214,12 @@
     }
     for (const btn of root.querySelectorAll('[data-jump-id]')) {
       btn.onclick = () => {
-        state.id = btn.getAttribute('data-jump-id') || '';
+        const targetId = btn.getAttribute('data-jump-id') || '';
+        if (embedded && boardOpenInspectorHandler && targetId) {
+          boardOpenInspectorHandler(targetId);
+          return;
+        }
+        state.id = targetId;
         syncUrl();
         renderCurrentView();
       };
@@ -2235,8 +3380,10 @@
     }
 
     ext.bindDetailExtras?.(root, data, { postJson, showToast, applyActionItem });
-    syncInPageFind({ scroll: false });
-    saveViewPaint();
+    if (!embedded) {
+      syncInPageFind({ scroll: false });
+      saveViewPaint();
+    }
   }
 
   const FIND_SKIP_SELECTOR =
@@ -2718,13 +3865,22 @@
       }
       state.projects = payload.projects || [];
       state.activeProjectId = payload.activeProjectId || '';
+      state.surface = payload.surface || 'board';
       state.mcpInline = Boolean(bridge && payload.surface === 'inline');
+      if (state.surface === 'board' && payload.view === 'list' && state.boardLayout !== 'list') {
+        if (!state.boardLayout) state.boardLayout = 'board';
+        if (payload.type === 'epic') {
+          state.boardMode = 'epics';
+          state.listType = '';
+        }
+      }
       state.inlineExpandedDetail = false;
       state.inlineOrigin = inlineSnapshot();
       state.inlineSource = null;
       state.inlineSearchOpen = false;
       state.inlineSearchValue = state.listQuery;
       document.body.classList.toggle('is-mcp-inline', state.mcpInline);
+      syncBoardBodyClass();
       renderProjectSelector();
       void renderCurrentView();
     };
@@ -2771,6 +3927,7 @@
       state.title = '';
       state.listType = '';
       state.listStatusFilter = '';
+      if (state.boardMode === 'epics') state.boardMode = 'beads';
       queue = { ids: [], metaById: {}, source: 'list', visitedIds: [] };
       visitedIds.clear();
       try { sessionStorage.removeItem(storageKey); } catch { /* unavailable */ }
@@ -2784,7 +3941,12 @@
         state.id = '';
         state.ids = [];
         state.title = '';
-        state.listType = 'epic';
+        if (state.boardLayout === 'board' || (state.boardLayout === '' && state.surface === 'board')) {
+          state.boardMode = 'epics';
+          state.listType = '';
+        } else {
+          state.listType = 'epic';
+        }
         state.listStatusFilter = '';
         queue = { ids: [], metaById: {}, source: 'list', visitedIds: [] };
         visitedIds.clear();
@@ -2870,6 +4032,11 @@
         return;
       }
       if (e.defaultPrevented) return;
+      if (e.key === 'Escape' && state.inspectorId && isBoardKanbanActive() && !isEditableTarget(e.target) && !findState.open) {
+        e.preventDefault();
+        $('btn-inspector-close')?.click();
+        return;
+      }
       const queueAction = shouldHandleQueueShortcut(e, {
         view: state.id ? 'detail' : 'list', hasQueue: queue.ids.includes(state.id),
         isEditable: isEditableTarget(e.target), composing: findState.composing,
