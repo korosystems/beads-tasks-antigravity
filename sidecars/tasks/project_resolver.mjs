@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { getConversationWorkspaces } from './host_api.mjs';
 export { getConversationWorkspaces } from './host_api.mjs';
 
@@ -105,6 +105,25 @@ function readBeadsProjectId(metadataPath, deps = {}) {
   }
 }
 
+function normalizeComparePath(p, isWin = process.platform === 'win32') {
+  const resolved = resolve(p);
+  // Windows 盘符与路径大小写不敏感，比较前统一转为小写
+  return isWin ? resolved.toLowerCase() : resolved;
+}
+
+function isSamePath(a, b, deps = {}) {
+  const isWin = (deps.platform || process.platform) === 'win32';
+  return normalizeComparePath(a, isWin) === normalizeComparePath(b, isWin);
+}
+
+function isSubPath(target, parent, deps = {}) {
+  const isWin = (deps.platform || process.platform) === 'win32';
+  const t = normalizeComparePath(target, isWin);
+  const p = normalizeComparePath(parent, isWin);
+  const rel = relative(p, t);
+  return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 /**
  * Walks from `targetPath` up to (excluding) `parentRepo` looking for a nested
  * directory with its own independent `.beads/` root.
@@ -116,12 +135,12 @@ export function findNestedBeadsRepo(targetPath, parentRepo, parentBdDir = '', de
   if (!targetPath || !parentRepo) return '';
   const abs = resolve(targetPath);
   const parent = resolve(parentRepo);
-  if (!abs.startsWith(parent + '/')) return '';
+  if (!isSubPath(abs, parent, deps)) return '';
   const fs = fsApiFor(deps);
   const parentProjectId = readBeadsProjectId(parentBdDir ? join(parentBdDir, 'metadata.json') : '', deps);
 
   let dir = abs;
-  while (dir.startsWith(parent + '/') && dir !== parent) {
+  while (isSubPath(dir, parent, deps)) {
     const bdDir = join(dir, '.beads');
     if (fs.existsSync(bdDir) && !fs.existsSync(join(bdDir, 'redirect'))) {
       const nestedProjectId = readBeadsProjectId(join(bdDir, 'metadata.json'), deps);
@@ -144,12 +163,12 @@ export function findNestedBeadsRepo(targetPath, parentRepo, parentBdDir = '', de
 function matchByRepoPath(projects, targetPath, deps = {}) {
   if (!targetPath) return null;
   const abs = resolve(targetPath);
-  const exact = projects.find((p) => p.repo && p.repo === abs);
+  const exact = projects.find((p) => p.repo && isSamePath(p.repo, abs, deps));
   if (exact) return { project: exact, nestedRoot: '' };
   // Also match if targetPath is inside a configured repo (e.g. a worktree or subdirectory)
   let best = null;
   for (const p of projects) {
-    if (!p.repo || !abs.startsWith(p.repo + '/')) continue;
+    if (!p.repo || !isSubPath(abs, p.repo, deps)) continue;
     if (!best || p.repo.length > best.repo.length) best = p;
   }
   if (!best) return null;
@@ -220,7 +239,7 @@ export async function listKnownProjects(params = {}, deps = {}) {
   const cfg = loadProjectsConfig(projectsFile, deps.fsApi, deps);
   const resolved = await resolveProjectContext(params, deps);
   const list = [...cfg.projects];
-  if (resolved && !list.some((p) => p.id === resolved.id || (p.repo && resolved.repo && p.repo === resolved.repo))) {
+  if (resolved && !list.some((p) => p.id === resolved.id || (p.repo && resolved.repo && isSamePath(p.repo, resolved.repo, deps)))) {
     list.unshift(resolved);
   }
   return {

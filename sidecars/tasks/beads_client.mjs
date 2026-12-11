@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
@@ -11,15 +11,39 @@ export const LABEL_RE = /^[a-z0-9][a-z0-9:._/-]{0,63}$/i;
 export const MAX_BATCH_IDS = 50;
 
 export function resolveBdBin(deps = {}) {
-  if (process.env.BD_BIN) return process.env.BD_BIN;
+  const env = deps.env || process.env;
+  if (env.BD_BIN) return env.BD_BIN;
   const fsExists = deps.existsSync || existsSync;
   const home = deps.homedir ? deps.homedir() : homedir();
-  const candidates = [
-    join(home, '.local', 'bin', 'bd'),
-    join(home, '.local', 'share', 'mise', 'shims', 'bd'),
-    '/opt/homebrew/bin/bd',
-    '/usr/local/bin/bd',
-  ];
+  const isWin = (deps.platform || process.platform) === 'win32';
+  const pathFn = isWin ? win32 : posix;
+  let candidates;
+  if (isWin) {
+    // Windows 下 npm 全局安装生成的 bd.cmd 无法被 execFile 直接执行，优先定位原生 bd.exe
+    const pathEntry = Object.entries(env).find(([key]) => key.toLowerCase() === 'path');
+    const pathDirs = (pathEntry?.[1] || '')
+      .split(deps.pathDelimiter || ';')
+      .map((dir) => dir.trim())
+      .filter(Boolean);
+    candidates = [
+      pathFn.join(home, '.local', 'bin', 'bd.exe'),
+      pathFn.join(home, '.local', 'share', 'mise', 'shims', 'bd.exe'),
+      pathFn.join(env.LOCALAPPDATA || pathFn.join(home, 'AppData', 'Local'), 'Programs', 'bd', 'bd.exe'),
+      pathFn.join(env.APPDATA || pathFn.join(home, 'AppData', 'Roaming'), 'npm', 'node_modules', '@beads', 'bd', 'bin', 'bd.exe'),
+      pathFn.join(env.ProgramFiles || 'C:\\Program Files', 'nodejs', 'node_modules', '@beads', 'bd', 'bin', 'bd.exe'),
+      ...pathDirs.flatMap((dir) => [
+        pathFn.join(dir, 'bd.exe'),
+        pathFn.join(dir, 'node_modules', '@beads', 'bd', 'bin', 'bd.exe'),
+      ]),
+    ];
+  } else {
+    candidates = [
+      pathFn.join(home, '.local', 'bin', 'bd'),
+      pathFn.join(home, '.local', 'share', 'mise', 'shims', 'bd'),
+      '/opt/homebrew/bin/bd',
+      '/usr/local/bin/bd',
+    ];
+  }
   for (const p of candidates) {
     if (fsExists(p)) return p;
   }
@@ -27,19 +51,27 @@ export function resolveBdBin(deps = {}) {
 }
 
 export function buildExecEnv(deps = {}) {
+  const baseEnv = deps.env || process.env;
   const home = deps.homedir ? deps.homedir() : homedir();
-  const extraPath = [
-    join(home, '.local', 'bin'),
-    join(home, '.local', 'share', 'mise', 'shims'),
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-  ].join(':');
-  return {
-    ...process.env,
-    PATH: `${extraPath}:${process.env.PATH || ''}`,
-    // Force the v1 JSON shape; a user-enabled v2 envelope would break parsing.
-    BD_JSON_ENVELOPE: '0',
-  };
+  const isWin = (deps.platform || process.platform) === 'win32';
+  const sep = deps.pathDelimiter || (isWin ? ';' : ':');
+  const pathFn = isWin ? win32 : posix;
+  const extraDirs = [
+    pathFn.join(home, '.local', 'bin'),
+    pathFn.join(home, '.local', 'share', 'mise', 'shims'),
+    ...(isWin ? [] : ['/opt/homebrew/bin', '/usr/local/bin']),
+  ];
+  const extraPath = extraDirs.join(sep);
+  const env = { ...baseEnv };
+  // Windows 环境变量常见 Path 大小写键，复用原键名避免出现 Path 与 PATH 双重定义
+  const pathKey = isWin
+    ? (Object.keys(env).find((key) => key.toLowerCase() === 'path') || 'PATH')
+    : 'PATH';
+  const currentPath = env[pathKey] || '';
+  env[pathKey] = currentPath ? `${extraPath}${sep}${currentPath}` : extraPath;
+  // Force the v1 JSON shape; a user-enabled v2 envelope would break parsing.
+  env.BD_JSON_ENVELOPE = '0';
+  return env;
 }
 
 function extractBalancedJson(text, start) {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { queueNeighbors, shouldHandleQueueShortcut, shouldRestoreSavedQueue } from '../web/review_queue.mjs';
 
 const queue = { ids: ['a', 'b', 'c'], visitedIds: ['a', 'c', 'other'] };
@@ -377,7 +378,7 @@ test('review queue static route serves executable browser exports', () => {
   assert.ok(route);
   let handler;
   class Response { constructor(body, options) { this.body = body; this.options = options; } }
-  const webDir = new URL('../web/', import.meta.url).pathname;
+  const webDir = fileURLToPath(new URL('../web/', import.meta.url));
   runInNewContext(route[0], { app: { api: (path, fn, method) => { assert.equal(method, 'GET'); if (path === '/review_queue.js') handler = fn; } }, readFileSync, join, WEB_DIR: webDir, Response });
   assert.ok(handler);
   const response = handler();
