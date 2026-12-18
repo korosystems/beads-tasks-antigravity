@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { appendFile, readFileSync, stat, writeFile } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp, Response } from 'sidecar_sdk';
@@ -72,6 +72,7 @@ for (const [name, global, exports] of [
   ['notes_format', '__tasksNotesFormat', 'formatBeadNotesForDisplay'],
   ['in_page_search', '__tasksInPageSearch', 'MAX_FIND_MARKS, normalizeFindQuery, findTextRanges, splitTextByMatches, nextMatchIndex, shouldHandleFindShortcut'],
   ['review_queue', '__tasksReviewQueue', 'queueNeighbors, shouldHandleQueueShortcut, shouldRestoreSavedQueue'],
+  ['diagnostics', '__tasksDiagnostics', 'createDiagnosticsTracker'],
 ]) {
   app.api(`/${name}.js`, () => {
     const source = readFileSync(join(WEB_DIR, `${name}.mjs`), 'utf8').replace(/\bexport\s+(const|function)\s+/g, '$1 ');
@@ -239,6 +240,21 @@ app.api('/api/agent/send', async (data) => {
     const badRequest = err?.code === 'EINVALID' || err?.code === 'ENOENT' || /未检测到 agentapi/.test(message);
     console.error('[agentapi] send failed:', message);
     return jsonResponse({ ok: false, error: message }, badRequest ? 400 : 500);
+  }
+}, 'POST');
+
+app.api('/api/diagnostics', async (data) => {
+  try {
+    const file = options.diagnosticsFile || join(process.env.HOME || '.', '.cache/beads-tasks/client-diagnostics.jsonl');
+    const { mkdirSync, statSync, writeFileSync, appendFileSync } = await import('node:fs');
+    mkdirSync(dirname(file), { recursive: true });
+    try {
+      if (statSync(file).size > 200 * 1024) writeFileSync(file, '');
+    } catch { /* file may not exist yet */ }
+    appendFileSync(file, `${JSON.stringify({ ts: new Date().toISOString(), ...(data && typeof data === 'object' ? data : { raw: data }) })}\n`);
+    return { ok: true };
+  } catch {
+    return { ok: false };
   }
 }, 'POST');
 

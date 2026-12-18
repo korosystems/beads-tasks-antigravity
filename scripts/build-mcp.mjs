@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runStaticChecks } from './static-check.mjs';
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export async function buildMcpBundle(options = {}) {
@@ -43,6 +44,7 @@ const scripts = [
   await moduleWrapper('notes_format.mjs', '__tasksNotesFormat = { formatBeadNotesForDisplay }'),
   await moduleWrapper('in_page_search.mjs', '__tasksInPageSearch = { MAX_FIND_MARKS, normalizeFindQuery, findTextRanges, splitTextByMatches, nextMatchIndex, shouldHandleFindShortcut }'),
   await moduleWrapper('review_queue.mjs', '__tasksReviewQueue = { queueNeighbors, shouldHandleQueueShortcut, shouldRestoreSavedQueue }'),
+  await moduleWrapper('diagnostics.mjs', '__tasksDiagnostics = { createDiagnosticsTracker }'),
   await readFile(resolve(web, 'app.js'), 'utf8'),
 ]
   // Join with an explicit `;\n` so a minified statement without a trailing semicolon
@@ -56,7 +58,7 @@ html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${String(htmlTitle).r
 // `$&` / `$'` sequences that String.prototype.replace would otherwise interpret.
 html = html.replace(/\s*<script src="\/preload\.js"><\/script>/, () => '')
   .replace(/<link rel="stylesheet" href="\/styles\.css\?v=\d+"\s*\/>/, () => `<style>${styles}</style>`)
-  .replace(/\s*<script src="\/(?:i18n|notes_format|in_page_search|review_queue|app)\.js\?v=\d+"><\/script>/g, () => '');
+  .replace(/\s*<script src="\/(?:i18n|notes_format|in_page_search|review_queue|diagnostics|app)\.js\?v=\d+"><\/script>/g, () => '');
 html = html.replace('</body>', () => `<script type="module">\n${scripts}\n</script>\n</body>`);
 await writeFile(resolve(dist, 'app.html'), html);
 
@@ -76,7 +78,8 @@ try {
 } finally {
   await rm(checkDir, { recursive: true, force: true });
 }
-console.log(`build-mcp: wrote dist/app.html (${html.length} bytes) and dist/server.mjs; inline module passed node --check`);
+await runStaticChecks({ root, webDir, bridgeEntry, extraScripts });
+console.log(`build-mcp: wrote dist/app.html (${html.length} bytes) and dist/server.mjs; inline module passed node --check & static-check`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

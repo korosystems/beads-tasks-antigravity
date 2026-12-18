@@ -11,6 +11,11 @@ run = '''
 for f in sidecars/tasks/*.mjs sidecars/tasks/web/*.mjs sidecars/tasks/web/app.js mcp/src/*.mjs mcp/web/*.mjs mcp/tests/*.mjs scripts/*.mjs; do
   node --check "$f" || exit
 done
+node scripts/static-check.mjs
 '''
 [tasks.test]
 run = "node --test sidecars/tasks/tests/*.test.mjs mcp/tests/*.test.mjs"
+[tasks.sniff]
+run = "node --test mcp/tests/sniff/board_sniff.test.mjs"
+[tasks.sniff-live]
+run = "node mcp/tests/sniff/live_sniff.mjs --app-html=mcp/dist/app.html --server=mcp/dist/server.mjs"

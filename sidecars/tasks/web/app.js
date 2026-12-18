@@ -82,6 +82,35 @@
     settingsPath: '',
   };
 
+  const diagnostics = (typeof window !== 'undefined' && window.__tasksDiagnostics?.createDiagnosticsTracker)
+    ? window.__tasksDiagnostics.createDiagnosticsTracker({
+        getStateSummary: () => ({
+          id: state.id,
+          inspectorId: state.inspectorId,
+          project: state.project || state.activeProjectId,
+          surface: state.surface,
+          boardLayout: state.boardLayout,
+          boardMode: state.boardMode,
+          mcpInline: state.mcpInline,
+        }),
+        report: (entry) => apiFetch('/api/diagnostics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry),
+        }),
+      })
+    : {
+        recordBreadcrumb() {},
+        emitEvent() {},
+        installGlobalHandlers() {},
+        armBlankWatchdog() {},
+        disarmBlankWatchdog() {},
+        getSnapshot() { return { eventCount: 0, events: [], breadcrumbs: [] }; },
+        exportText() { return '{}'; },
+      };
+  diagnostics.installGlobalHandlers();
+  if (typeof window !== 'undefined') window.__tasksDiagnosticsInstance = diagnostics;
+
   const i18n = window.__tasksI18n;
   let locale = 'en';
   let t = i18n.createTranslator(locale);
@@ -177,6 +206,13 @@
     detailCache.set(key, { data: item, fetchedAt: Date.now() });
     rememberItem(item);
   }
+  function getCachedDetail(id, maxAgeMs = 30000) {
+    if (!id) return null;
+    const entry = detailCache.get(cacheKey(id));
+    if (!entry || !entry.data || entry.data.ok === false) return null;
+    if (Date.now() - entry.fetchedAt >= maxAgeMs) return null;
+    return entry.data;
+  }
   function fetchDetail(id, force = false) {
     const key = cacheKey(id);
     if (!force && inflightItemRequests.has(key)) return inflightItemRequests.get(key);
@@ -204,9 +240,13 @@
     saveQueue();
   }
   function openFromList(id) {
-    const visibleIds = new Set([...$('app-root').querySelectorAll('.task-card:not(.find-card-hidden)')].map((card) => card.dataset.openId));
-    const items = visibleItems.filter((item) => visibleIds.has(item.id));
-    if (!items.length) return;
+    const visibleIds = new Set([...$('app-root').querySelectorAll('[data-open-id]:not(.find-card-hidden)')].map((card) => card.dataset.openId));
+    const filtered = visibleItems.filter((item) => visibleIds.has(item.id));
+    const items = filtered.length ? filtered : visibleItems;
+    if (!items.length) {
+      if (id) jumpToItem(id);
+      return;
+    }
     listPosition = { windowY: window.scrollY, rootY: $('app-root').scrollTop };
     activateQueue(items, visibleSource);
     jumpToItem(id || items.find((item) => !visitedIds.has(item.id))?.id || items[0].id);
@@ -608,18 +648,22 @@
   }
 
   async function requestJson(url, options = {}) {
+    const shortUrl = String(url).split('?')[0];
+    diagnostics.recordBreadcrumb('api', { url: shortUrl, method: options.method || 'GET' });
     const res = await apiFetch(url, options);
     const text = await res.text();
     let parsed;
     try {
       parsed = JSON.parse(text);
     } catch {
+      diagnostics.recordBreadcrumb('api_parse_err', { url: shortUrl, status: res.status });
       throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
     }
     if (!res.ok || parsed?.ok === false) {
       const err = new Error(parsed?.error || `HTTP ${res.status}`);
       err.status = res.status;
       err.data = parsed;
+      diagnostics.recordBreadcrumb('api_err', { url: shortUrl, status: res.status, error: err.message });
       throw err;
     }
     return parsed;
@@ -1877,6 +1921,7 @@
       state.inspectorId = '';
       boardMutatedHandler = null;
       boardOpenInspectorHandler = null;
+      diagnostics.disarmBlankWatchdog('board-inspector');
       $('board-inspector')?.classList.add('hidden');
       for (const c of $('kanban-board')?.querySelectorAll('.kanban-card.is-selected') || []) {
         c.classList.remove('is-selected');
@@ -1905,24 +1950,32 @@
       boardOpenInspectorHandler = (targetId) => void openInspector(targetId);
       boardMutatedHandler = () => { void fetchBoard(true); };
       const seq = ++inspectorSeq;
-      const cached = !forceDetail ? getCachedDetail(id) : null;
-      if (cached) {
-        renderDetailItem(cached, { targetRoot: body, embedded: true });
-        return;
-      }
-      body.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
+      diagnostics.recordBreadcrumb('inspector', { id, forceDetail: Boolean(forceDetail) });
+      diagnostics.armBlankWatchdog('board-inspector', () => $('board-inspector-body'), {
+        isStillActive: () => Boolean(state.inspectorId === id && isBoardKanbanActive() && !$('board-inspector')?.classList.contains('hidden')),
+      });
       try {
-        const data = await fetchDetail(id, { force: forceDetail });
+        const cached = !forceDetail ? getCachedDetail(id) : null;
+        if (cached) {
+          renderDetailItem(cached, { targetRoot: body, embedded: true });
+          diagnostics.disarmBlankWatchdog('board-inspector');
+          return;
+        }
+        body.innerHTML = `<div class="empty-state">${t('加载中…')}</div>`;
+        const data = await fetchDetail(id, Boolean(forceDetail));
         if (seq !== inspectorSeq || state.inspectorId !== id) return;
         if (!data || data.ok === false) {
           body.innerHTML = `<div class="empty-state is-error">${esc(data?.error || t('读取失败'))}</div>`;
+          diagnostics.disarmBlankWatchdog('board-inspector');
           return;
         }
         rememberItem(data);
         renderDetailItem(data, { targetRoot: body, embedded: true });
+        diagnostics.disarmBlankWatchdog('board-inspector');
       } catch (err) {
         if (seq !== inspectorSeq || state.inspectorId !== id) return;
-        body.innerHTML = `<div class="empty-state is-error">${t('读取失败')}: ${esc(err.message)}</div>`;
+        body.innerHTML = `<div class="empty-state is-error">${t('读取失败')}: ${esc(err?.message || String(err))}</div>`;
+        diagnostics.disarmBlankWatchdog('board-inspector');
       }
     };
 
@@ -3740,7 +3793,7 @@
         <section class="settings-card"><h3 class="settings-group-title">${t('聊天输出与链接')}</h3>
           <div class="settings-row"><div><strong>${t('输出时携带 Sidecar 链接')}</strong><p>${t('开启时，Agent 回复中的任务 ID 会附带 [⧉] / [↗] 与底部侧栏入口链接；关闭后仅输出纯行内代码（MCP Inline 卡片不受影响），无需重启、下一轮对话即生效。')}</p></div>
           <button type="button" role="switch" aria-label="${t('输出时携带 Sidecar 链接')}" aria-checked="${state.settings.emitSidecarLinks}" class="toggle-switch${state.settings.emitSidecarLinks ? ' is-on' : ''}"><span></span></button></div></section>
-        <div class="settings-footer"><div class="settings-meta"><span>${t('配置文件')}</span><code>${esc(state.settingsPath)}</code><button type="button" class="btn btn-ghost settings-copy">${t('复制路径')}</button></div></div></div>`;
+        <div class="settings-footer"><div class="settings-meta"><span>${t('配置文件')}</span><code>${esc(state.settingsPath)}</code><button type="button" class="btn btn-ghost settings-copy">${t('复制路径')}</button><button type="button" id="btn-copy-diagnostics" class="btn btn-ghost">${t('复制诊断日志')} (${diagnostics.getSnapshot().eventCount})</button></div></div></div>`;
       root.querySelector('#settings-locale').onchange = async (event) => {
         event.target.disabled = true;
         try { const result = await postJson('/api/settings', { locale: event.target.value }); state.settings = result.settings; state.settingsPath = result.path; applyLocale(); await renderCurrentView(); }
@@ -3748,6 +3801,7 @@
       };
       root.querySelector('.settings-back').onclick = () => { state.settingsOpen = false; void renderCurrentView(); };
       root.querySelector('.settings-copy').onclick = (event) => void copyText(state.settingsPath, event.currentTarget, t('已复制路径'));
+      root.querySelector('#btn-copy-diagnostics').onclick = (event) => void copyText(diagnostics.exportText(), event.currentTarget, t('已复制诊断日志'));
       const toggle = root.querySelector('.toggle-switch');
       toggle.onclick = async () => {
         const previous = state.settings.emitSidecarLinks;
@@ -3808,6 +3862,7 @@
 
   async function renderCurrentView(options = {}) {
     saveView();
+    diagnostics.recordBreadcrumb('view', { id: state.id, ids: state.ids.length, boardMode: state.boardMode, boardLayout: state.boardLayout, settingsOpen: state.settingsOpen });
     $('btn-settings').setAttribute('aria-pressed', String(state.settingsOpen));
     if (state.settingsOpen) {
       await renderSettingsView();

@@ -28,6 +28,7 @@ const routes = {
   '/api/bead/status': 'ui_update_bead_status', '/api/bead/priority': 'ui_update_bead_priority',
   '/api/bead/note': 'ui_append_bead_note', '/api/bead/label': 'ui_update_bead_label',
   '/api/clipboard': 'ui_copy_clipboard',
+  '/api/diagnostics': 'ui_report_diagnostics',
   ...window.__tasksUiExt?.mcpRoutes,
 };
 async function call(name, args) {

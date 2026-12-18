@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { appendFile, readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listKnownProjects, resolveProjectContext } from '../../sidecars/tasks/project_resolver.mjs';
@@ -27,6 +27,8 @@ const { name: serverName = 'beads-tasks', version = '0.1.0', uri = 'ui://beads-t
 const { fetchItem, fetchBatch, fetchProjectList, updateBeadStatus, updateBeadPriority, appendBeadNote, updateBeadLabel } = client;
 const dataDir = process.argv.find((arg) => arg.startsWith('--data-dir='))?.slice(11);
 const queueFile = dataDir && join(dataDir, 'review-queue.json');
+const diagnosticsFile = dataDir && join(dataDir, 'client-diagnostics.jsonl');
+const memoryDiagnostics = [];
 let memoryQueue = null;
 const projectDeps = () => typeof options.projectDeps === 'function' ? options.projectDeps() : (options.projectDeps || {});
 const prop = (type, description) => ({ type, description });
@@ -55,6 +57,7 @@ const definitions = [
   ['ui_update_bead_label', { ...common, id, op: { type: 'string' }, label: { type: 'string' } }, ['id', 'op', 'label']],
   ['ui_copy_clipboard', { text: { type: 'string' } }, ['text']],
   ['ui_review_queue', { op: { enum: ['get', 'set', 'clear'] }, queue: { type: 'object' } }, ['op']],
+  ['ui_report_diagnostics', { kind: { type: 'string' }, message: { type: 'string' }, stack: { type: 'string' }, label: { type: 'string' }, context: { type: 'object' }, breadcrumbs: { type: 'array', items: { type: 'object' } } }, ['kind', 'message']],
 ];
 const modelNames = new Set(definitions.filter((definition) => definition[3]).map((definition) => definition[0]));
 const tools = definitions.map(([name, properties, required, kind, description]) => ({
@@ -92,6 +95,30 @@ async function run(name, args) {
       await writeFile(queueFile, JSON.stringify(memoryQueue));
     }
     return { ok: true, queue: memoryQueue };
+  }
+  if (name === 'ui_report_diagnostics') {
+    const entry = {
+      ts: new Date().toISOString(),
+      kind: String(args.kind || 'error'),
+      label: String(args.label || ''),
+      message: String(args.message || '').slice(0, 500),
+      stack: String(args.stack || '').slice(0, 1500),
+      context: args.context || null,
+      breadcrumbs: Array.isArray(args.breadcrumbs) ? args.breadcrumbs.slice(-20) : [],
+    };
+    if (diagnosticsFile) {
+      try {
+        await mkdir(dirname(diagnosticsFile), { recursive: true });
+        try {
+          if ((await stat(diagnosticsFile)).size > 200 * 1024) await writeFile(diagnosticsFile, '');
+        } catch { /* file may not exist yet */ }
+        await appendFile(diagnosticsFile, `${JSON.stringify(entry)}\n`);
+      } catch { /* best-effort diagnostics persistence */ }
+    } else {
+      memoryDiagnostics.push(entry);
+      if (memoryDiagnostics.length > 50) memoryDiagnostics.shift();
+    }
+    return { ok: true };
   }
   if (name === 'ui_copy_clipboard') {
     if (!args.text || args.text.length > MAX_CLIPBOARD_LEN || args.text.includes('\0')) throw Error('invalid clipboard text');

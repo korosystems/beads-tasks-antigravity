@@ -92,10 +92,10 @@ test('tool metadata and descriptions', async (t) => {
   }
   assert.deepEqual(byName.open_tasks_board._meta['com.google.antigravity/ui'].entrypoints, [{ type: 'global', title: 'Beads Tasks' }]);
   const appTools = tools.filter((tool) => tool.name.startsWith('ui_'));
-  assert.equal(tools.length, 15);
-  assert.equal(appTools.length, 12);
+  assert.equal(tools.length, 16);
+  assert.equal(appTools.length, 13);
   assert.equal(byName.ui_run_task_action, undefined);
-  assert.ok(byName.ui_get_settings && byName.ui_update_settings);
+  assert.ok(byName.ui_get_settings && byName.ui_update_settings && byName.ui_report_diagnostics);
   for (const tool of appTools) assert.deepEqual(tool._meta.ui.visibility, ['app']);
 });
 
