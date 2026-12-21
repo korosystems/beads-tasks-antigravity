@@ -57,6 +57,32 @@ Open settings in the board or side panel to control whether replies include side
 - `AGENTAPI_BIN`, `ANTIGRAVITY_AGENTAPI_EXE`: override host API executable discovery.
 - `ANTIGRAVITY_PLUGINS_DIR`: override the manual installation directory.
 
+## Standalone HTTP Server
+
+The tasks board can also run outside Antigravity using only Node.js built-ins (no `sidecar_sdk` or npm dependencies required):
+
+```sh
+node sidecars/tasks/standalone.mjs --port=3456 --repo=/path/to/repo
+```
+
+Supported flags include `--host`, `--port` (`BEADS_TASKS_HOST` / `BEADS_TASKS_PORT`), repeatable `--repo`, `--project`, `--projects-file`, `--title`, and `--conversation-id`.
+
+For custom hosts, embed it programmatically via `createStandaloneServer` (with optional `extraProjects`, `onSendAgentMessage`, and `hostCapabilities`):
+
+```js
+import { createStandaloneServer } from './sidecars/tasks/standalone.mjs';
+
+const srv = createStandaloneServer({
+  port: 3456,
+  extraProjects: [{ id: 'my-repo', name: 'My Repo', repo: '/path/to/repo' }],
+  onSendAgentMessage: async ({ conversationId, prompt, newConversation, project, repo, itemId }) => {
+    // Route to your host's chat/session API
+    return { conversationId };
+  },
+});
+await srv.start();
+```
+
 ## Testing
 
 ```sh

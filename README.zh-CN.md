@@ -57,6 +57,32 @@ agy plugin install https://github.com/korosystems/beads-tasks-antigravity
 - `AGENTAPI_BIN`、`ANTIGRAVITY_AGENTAPI_EXE`：覆盖宿主 API 可执行文件的查找。
 - `ANTIGRAVITY_PLUGINS_DIR`：覆盖手动安装目录。
 
+## 独立 HTTP 服务
+
+任务看板也可以脱离 Antigravity 运行，仅依赖 Node.js 内置模块（无需 `sidecar_sdk` 或额外 npm 依赖）：
+
+```sh
+node sidecars/tasks/standalone.mjs --port=3456 --repo=/path/to/repo
+```
+
+支持参数：`--host`、`--port`（环境变量 `BEADS_TASKS_HOST` / `BEADS_TASKS_PORT`）、可重复的 `--repo`、`--project`、`--projects-file`、`--title`、`--conversation-id`。
+
+其他宿主也可通过 `createStandaloneServer` 编程接入（支持 `extraProjects`、`onSendAgentMessage` 与 `hostCapabilities`）：
+
+```js
+import { createStandaloneServer } from './sidecars/tasks/standalone.mjs';
+
+const srv = createStandaloneServer({
+  port: 3456,
+  extraProjects: [{ id: 'my-repo', name: 'My Repo', repo: '/path/to/repo' }],
+  onSendAgentMessage: async ({ conversationId, prompt, newConversation, project, repo, itemId }) => {
+    // 转发到宿主的会话/新建对话接口
+    return { conversationId };
+  },
+});
+await srv.start();
+```
+
 ## 测试
 
 ```sh

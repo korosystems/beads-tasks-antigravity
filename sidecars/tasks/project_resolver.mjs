@@ -158,9 +158,35 @@ function matchByRepoPath(projects, targetPath, deps = {}) {
   return { project: best, nestedRoot: '' };
 }
 
+export async function loadAllProjects(projectsFile = defaultPaths().projectsFile, deps = {}) {
+  const cfg = loadProjectsConfig(projectsFile, deps.fsApi, deps);
+  const rawExtra = typeof deps.extraProjects === 'function'
+    ? await deps.extraProjects(deps)
+    : deps.extraProjects;
+  if (!Array.isArray(rawExtra) || rawExtra.length === 0) {
+    return cfg;
+  }
+  const merged = [...cfg.projects];
+  const seenIds = new Set(merged.map((p) => p.id).filter(Boolean));
+  const seenRepos = new Set(merged.map((p) => p.repo).filter(Boolean));
+  for (const entry of rawExtra) {
+    if (!entry || typeof entry !== 'object' || !(entry.id || entry.name || entry.repo)) continue;
+    const normalized = normalizeProject(entry, deps);
+    if (seenIds.has(normalized.id)) continue;
+    if (normalized.repo && seenRepos.has(normalized.repo)) continue;
+    merged.push(normalized);
+    if (normalized.id) seenIds.add(normalized.id);
+    if (normalized.repo) seenRepos.add(normalized.repo);
+  }
+  return {
+    activeProject: cfg.activeProject,
+    projects: merged,
+  };
+}
+
 export async function resolveProjectContext(params = {}, deps = {}) {
   const projectsFile = resolveProjectsFile(deps);
-  const cfg = loadProjectsConfig(projectsFile, deps.fsApi, deps);
+  const cfg = await loadAllProjects(projectsFile, deps);
   const reqProject = typeof params.project === 'string' ? params.project.trim() : '';
   const reqRepo = typeof params.repo === 'string' ? params.repo.trim() : '';
   const convId = typeof params.conversationId === 'string' ? params.conversationId.trim() : '';
@@ -217,7 +243,7 @@ export async function resolveProjectContext(params = {}, deps = {}) {
 
 export async function listKnownProjects(params = {}, deps = {}) {
   const projectsFile = resolveProjectsFile(deps);
-  const cfg = loadProjectsConfig(projectsFile, deps.fsApi, deps);
+  const cfg = await loadAllProjects(projectsFile, deps);
   const resolved = await resolveProjectContext(params, deps);
   const list = [...cfg.projects];
   if (resolved && !list.some((p) => p.id === resolved.id || (p.repo && resolved.repo && p.repo === resolved.repo))) {
