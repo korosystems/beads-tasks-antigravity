@@ -2804,9 +2804,10 @@
     return rows;
   }
 
-  // Sidecar-only action bar: send the task context into the bound conversation
-  // through the Antigravity-injected `agentapi send-message` CLI.
-  function renderAgentSendBar(summary) {
+  // Sidecar/standalone action bar: send the task context into the bound conversation
+  // or open a new session when the host supports it.
+  function renderAgentSendBar(summary, opts = {}) {
+    const { itemId = '', canSendCurrent = true, canStartNew = false } = opts;
     const bar = document.createElement('div');
     bar.className = 'toolbar agent-send-bar';
 
@@ -2821,44 +2822,62 @@
     // 12px linear paper-plane icon, inherits the button text color.
     const sendIcon = '<svg class="btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>';
 
-    const sendBtn = makeButton(t('发到当前对话'), 'btn btn-agent-primary');
-    sendBtn.insertAdjacentHTML('afterbegin', sendIcon);
-    const noteBtn = makeButton(t('带说明发送'), 'btn btn-agent-secondary');
-    bar.append(sendBtn, noteBtn);
+    const sendBtn = canSendCurrent ? makeButton(t('发到当前对话'), 'btn btn-agent-primary') : null;
+    if (sendBtn) sendBtn.insertAdjacentHTML('afterbegin', sendIcon);
+    const noteBtn = canSendCurrent ? makeButton(t('带说明发送'), 'btn btn-agent-secondary') : null;
+    const newBtn = canStartNew ? makeButton(t('新开会话处理'), 'btn btn-agent-secondary') : null;
+    if (sendBtn) bar.append(sendBtn);
+    if (noteBtn) bar.append(noteBtn);
+    if (newBtn) bar.append(newBtn);
 
-    const box = document.createElement('div');
-    box.className = 'agent-send-box hidden';
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'input agent-send-input';
-    input.placeholder = t('补充说明 / 驳回意见…');
-    const noteSend = makeButton(t('发送'), 'btn btn-primary btn-xs');
-    const noteCancel = makeButton(t('取消'), 'btn btn-ghost btn-xs');
-    box.append(input, noteSend, noteCancel);
-    bar.append(box);
+    const box = canSendCurrent ? document.createElement('div') : null;
+    const input = canSendCurrent ? document.createElement('input') : null;
+    const noteSend = canSendCurrent ? makeButton(t('发送'), 'btn btn-primary btn-xs') : null;
+    const noteCancel = canSendCurrent ? makeButton(t('取消'), 'btn btn-ghost btn-xs') : null;
+    if (box && input && noteSend && noteCancel) {
+      box.className = 'agent-send-box hidden';
+      input.type = 'text';
+      input.className = 'input agent-send-input';
+      input.placeholder = t('补充说明 / 驳回意见…');
+      box.append(input, noteSend, noteCancel);
+      bar.append(box);
+    }
 
     const setBusy = (busy) => {
-      sendBtn.disabled = busy;
-      noteBtn.disabled = busy;
-      noteSend.disabled = busy;
-      noteCancel.disabled = busy;
+      if (sendBtn) sendBtn.disabled = busy;
+      if (noteBtn) noteBtn.disabled = busy;
+      if (newBtn) newBtn.disabled = busy;
+      if (noteSend) noteSend.disabled = busy;
+      if (noteCancel) noteCancel.disabled = busy;
     };
     const openBox = () => {
+      if (!box || !noteBtn || !input) return;
       box.classList.remove('hidden');
       noteBtn.classList.add('is-active');
       input.focus();
     };
     const closeBox = () => {
+      if (!box || !noteBtn || !input) return;
       box.classList.add('hidden');
       noteBtn.classList.remove('is-active');
       input.value = '';
     };
 
-    const send = async (prompt) => {
+    const send = async (prompt, { newConversation = false } = {}) => {
       setBusy(true);
       try {
-        await postJson('/api/agent/send', { prompt });
-        showToast(t('已发送到当前对话'));
+        const res = await postJson('/api/agent/send', {
+          prompt,
+          ...(newConversation ? { newConversation: true } : {}),
+          ...(itemId ? { itemId } : {}),
+          ...(state.project || state.activeProjectId ? { project: state.project || state.activeProjectId } : {}),
+          ...(state.repo ? { repo: state.repo } : {}),
+        });
+        if (newConversation && res?.conversationId) {
+          showToast(t('已新开后台会话 ({id})', { id: res.conversationId }));
+        } else {
+          showToast(newConversation ? t('操作成功') : t('已发送到当前对话'));
+        }
         return true;
       } catch (err) {
         showToast(err.message, 'err');
@@ -2868,31 +2887,36 @@
       }
     };
 
-    sendBtn.onclick = () => { void send(`${t('请继续处理以下任务：')}\n${summary}`); };
-    noteBtn.onclick = () => {
-      if (box.classList.contains('hidden')) openBox();
-      else closeBox();
-    };
-    const sendWithNote = async () => {
-      const note = input.value.trim();
-      if (!note) {
-        showToast(t('请先输入说明内容，或直接用「发到当前对话」'), 'err');
-        input.focus();
-        return;
-      }
-      if (await send(`${note}\n\n${summary}`)) closeBox();
-    };
-    noteSend.onclick = () => { void sendWithNote(); };
-    noteCancel.onclick = () => { closeBox(); };
-    input.onkeydown = (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        void sendWithNote();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        closeBox();
-      }
-    };
+    if (sendBtn) sendBtn.onclick = () => { void send(`${t('请继续处理以下任务：')}\n${summary}`); };
+    if (newBtn) newBtn.onclick = () => { void send(`${t('请继续处理以下任务：')}\n${summary}`, { newConversation: true }); };
+    if (noteBtn && box) {
+      noteBtn.onclick = () => {
+        if (box.classList.contains('hidden')) openBox();
+        else closeBox();
+      };
+    }
+    if (input && noteSend && noteCancel) {
+      const sendWithNote = async () => {
+        const note = input.value.trim();
+        if (!note) {
+          showToast(t('请先输入说明内容，或直接用「发到当前对话」'), 'err');
+          input.focus();
+          return;
+        }
+        if (await send(`${note}\n\n${summary}`)) closeBox();
+      };
+      noteSend.onclick = () => { void sendWithNote(); };
+      noteCancel.onclick = () => { closeBox(); };
+      input.onkeydown = (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void sendWithNote();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          closeBox();
+        }
+      };
+    }
     return bar;
   }
 
@@ -3231,9 +3255,16 @@
         const detailHeader = root.querySelector('.detail-header');
         (detailHeader || root).append(bar);
       }
-    } else if (!bridge && state.conversationId && !state.mcpInline) {
-      const detailHeader = root.querySelector('.detail-header');
-      (detailHeader || root).append(renderAgentSendBar(buildTaskContextSummary(data)));
+    } else if (!bridge && !state.mcpInline) {
+      const hostCaps = window.__tasksUiConfig?.hostCapabilities || {};
+      if (state.conversationId || hostCaps.sendMessage || hostCaps.newConversation) {
+        const detailHeader = root.querySelector('.detail-header');
+        (detailHeader || root).append(renderAgentSendBar(buildTaskContextSummary(data), {
+          itemId: data.id,
+          canSendCurrent: Boolean(state.conversationId || hostCaps.sendMessage),
+          canStartNew: Boolean(hostCaps.newConversation),
+        }));
+      }
     }
     const neighbors = queueNeighbors(state.id, queue);
     if ($('footer-prev')) $('footer-prev').onclick = () => jumpToItem(neighbors.prev);

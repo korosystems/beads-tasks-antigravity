@@ -372,8 +372,8 @@ test('detail project conflict discards a restored queue', () => {
 });
 
 test('review queue static route serves executable browser exports', () => {
-  const main = readFileSync(new URL('../app_factory.mjs', import.meta.url), 'utf8');
-  const route = main.match(/for \(const \[name, global, exports\] of \[[\s\S]*?\n\}\n\n(?=app\.api\('\/styles\.css')/);
+  const main = readFileSync(new URL('../routes.mjs', import.meta.url), 'utf8');
+  const route = main.match(/for \(const \[name, global, exports\] of \[[\s\S]*?\n  \}\n\n(?=  app\.api\('\/styles\.css')/);
   assert.ok(route);
   let handler;
   class Response { constructor(body, options) { this.body = body; this.options = options; } }
